@@ -1,0 +1,1 @@
+import os, sys; os.environ.get('PAITON_FN_BUDGET_DISABLE', '0') != '1' and os.path.exists(os.environ.get('PAITON_FN_VSTRA_PLAN', '/dev/shm/vstra_plan.json')) and (sys.path.append(os.environ.get('PAITON_FN_VSTRA_DIR', '/r15')) or __import__('vstra_boot').bootstrap())

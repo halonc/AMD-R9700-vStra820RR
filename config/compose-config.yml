@@ -1,0 +1,279 @@
+name: vstra820rr-8080
+services:
+  vstra820rr:
+    cap_add:
+      - SYS_NICE
+    command:
+      - -c
+      - 'if [ -d /opt/paiton/cache-seed/a8 ] && [ -z "$$(ls -A /cache 2>/dev/null)"
+        ]; then cp -a /opt/paiton/cache-seed/a8/. /cache/; fi; exec python3 /r15/vstra_plan.py
+        --write /dev/shm/vstra_plan.json --exec -- python3 -m vllm.entrypoints.openai.api_server
+        --model /models/view --tokenizer /models/view --dtype bfloat16 --max-model-len
+        204800 --max-num-seqs 8 --max-num-batched-tokens 16384 --kv-cache-memory-bytes
+        6174015488 --no-enable-prefix-caching --language-model-only --reasoning-parser
+        qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_xml --seed 0 --tensor-parallel-size
+        1 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}''
+        --compilation-config ''{"mode":"VLLM_COMPILE","backend":"eager","cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16],"splitting_ops":["vllm::paiton_fn_moe_fused","vllm::paiton_fn_moe_fin","vllm::paiton_fn_row_native","vllm::qwen4_exp_amd_ple_ngram_embedding","vllm::qwen4_exp_ple_short_conv","vllm::paiton_fn_gdn","vllm::paiton_fn_qsa","vllm::paiton_fn_moe"],"pass_config":{"fuse_norm_quant":false,"fuse_act_quant":false,"fuse_attn_quant":false,"enable_sp":false,"fuse_gemm_comms":false,"fuse_allreduce_rms":false,"fuse_act_padding":false,"fuse_rope_kvcache":false,"fuse_qk_norm_rope_kvcache":false,"enable_qk_norm_rope_fusion":false,"fuse_rope_kvcache_cat_mla":false,"fuse_mla_dual_rms_norm":false},"debug_dump_path":"/cache/r4bfx"}''
+        --served-model-name 8080-Q3.8-Flash-N-vStra820RR Qwen3.8-Flash-Next --host
+        0.0.0.0 --port 8080 --mm-encoder-attn-backend triton_attn --limit-mm-per-prompt
+        ''{"image":2}'' --middleware vstra_vis_mw.vision_guard'
+    container_name: vstra
+    devices:
+      - source: /dev/kfd
+        target: /dev/kfd
+        permissions: rwm
+      - source: /dev/dri
+        target: /dev/dri
+        permissions: rwm
+    entrypoint:
+      - bash
+    environment:
+      CUDA_VISIBLE_DEVICES: "0"
+      GCPU_LIB: /r4/libgcpu.so.r621
+      GPU_MAX_HW_QUEUES: "4"
+      HF_HUB_OFFLINE: "1"
+      HIP_VISIBLE_DEVICES: "0"
+      HOME: /tmp
+      HSA_ENABLE_SDMA: "1"
+      LD_PRELOAD: ""
+      LOGNAME: paiton
+      NCCL_PROTO: Simple
+      PAITON_FN_ATTEND_FUSE: "0"
+      PAITON_FN_BIND_SKINNY: "1"
+      PAITON_FN_BUDGET_CALIB: /cache/vstra_calib.json
+      PAITON_FN_BUDGET_FEATURES: c3,vision
+      PAITON_FN_BUDGET_WEIGHTS_DIR: /models/view
+      PAITON_FN_DRAFT_FUSED: "1"
+      PAITON_FN_DRAFT_PREP_FUSED: "1"
+      PAITON_FN_EXPERT_DYN_NATIVE: "1"
+      PAITON_FN_EXPERT_DYN_NATIVE_LIB: /opt/paiton/runtime/expert-tier/libpaiton_expert_tier.so
+      PAITON_FN_EXPERT_DYN_START_STEP: "64"
+      PAITON_FN_EXPERT_STAGE: "102"
+      PAITON_FN_EXPERT_STAGE_REGION: lease
+      PAITON_FN_EXPERT_STAGE_V: "2"
+      PAITON_FN_EXPERT_TIER: static:vram_gib=16,nospec_gib=16,counts=/models/ck/common/routing-counts.json,floor=0.3,pool=0
+      PAITON_FN_GDN_ANCHOR: "1"
+      PAITON_FN_GDN_PF_FUSED: "1"
+      PAITON_FN_GDN_PF_NATIVE: "1"
+      PAITON_FN_GDN_RS_FMA: "0"
+      PAITON_FN_GDN_RS_NATIVE: "1"
+      PAITON_FN_GUARD: "1"
+      PAITON_FN_HC_CHAIN: "1"
+      PAITON_FN_HC_FUSE: "1"
+      PAITON_FN_HC_V3A: "1"
+      PAITON_FN_MM_IDS: "1"
+      PAITON_FN_MOE_FUSED: "1"
+      PAITON_FN_MOE_GRAPH: "1"
+      PAITON_FN_MOE_PREFILL_ROWS: "8192"
+      PAITON_FN_NATIVE_GDN: "1"
+      PAITON_FN_NATIVE_HC: "1"
+      PAITON_FN_NATIVE_PLE_CONV: "1"
+      PAITON_FN_NATIVE_QSA: all
+      PAITON_FN_NATIVE_QSA_MTP: "1"
+      PAITON_FN_NATIVE_SHARED: "1"
+      PAITON_FN_NATIVE_TRUNK: "2"
+      PAITON_FN_PF_MALL: "2"
+      PAITON_FN_PF_MALL_SET: all
+      PAITON_FN_PLACEMENT: counts:/models/ck/common/routing-counts.json
+      PAITON_FN_PLE_FILE_DIR: /models/ple-raw
+      PAITON_FN_PLE_HOST: filebacked
+      PAITON_FN_PLE_HOST_LIB: /opt/t10/libple_gather_mt.so
+      PAITON_FN_PLE_HOST_THREADS_MT: "8"
+      PAITON_FN_PLE_QSL_PAD: "1"
+      PAITON_FN_R4_ARENA: "1"
+      PAITON_FN_R4_BEVERY: "1"
+      PAITON_FN_R4_BK: "2"
+      PAITON_FN_R4_BSTEPS: "200"
+      PAITON_FN_R4_CARRY: "0.2"
+      PAITON_FN_R4_COLD_KEEPWARM: "1"
+      PAITON_FN_R4_COLD_PF: "1"
+      PAITON_FN_R4_COLD_PF_D: "8"
+      PAITON_FN_R4_CONT_DEC_M: "640"
+      PAITON_FN_R4_CONT_RT_M: "0"
+      PAITON_FN_R4_DECAY: "0.9"
+      PAITON_FN_R4_DROP_COLD_N: "3"
+      PAITON_FN_R4_DROP_DYN: "1"
+      PAITON_FN_R4_DROP_MIN_RANK: "7"
+      PAITON_FN_R4_DROP_RENORM: "0"
+      PAITON_FN_R4_ELASTIC: "0"
+      PAITON_FN_R4_ELASTIC_GIB: "2.5"
+      PAITON_FN_R4_FD_LOG_ALL: "1"
+      PAITON_FN_R4_FLUSH_MODE: sync
+      PAITON_FN_R4_FLUSH_SYNC: "1"
+      PAITON_FN_R4_FREEZE_BELOW: "8"
+      PAITON_FN_R4_FRESH_DEC_M: "640"
+      PAITON_FN_R4_FRESH_DEC_MULTI: "1"
+      PAITON_FN_R4_FROUNDS: "2"
+      PAITON_FN_R4_FUSE_PRE: "1"
+      PAITON_FN_R4_GC_MAXT: "24"
+      PAITON_FN_R4_LAYER_MAJOR: "1"
+      PAITON_FN_R4_LM_MEMFIX: "1"
+      PAITON_FN_R4_LM_ROWS: "4096"
+      PAITON_FN_R4_LM_TAILFIX: "1"
+      PAITON_FN_R4_MARGIN: "1.15"
+      PAITON_FN_R4_MOE_FULL: "1"
+      PAITON_FN_R4_MOE_TAIL: "0"
+      PAITON_FN_R4_PF_CPUTC: "1"
+      PAITON_FN_R4_PF_MAXM: "16384"
+      PAITON_FN_R4_PF_UVA: "0"
+      PAITON_FN_R4_PLP_CHUNK: "128"
+      PAITON_FN_R4_PREFETCH: "1"
+      PAITON_FN_R4_RES: "1"
+      PAITON_FN_R4_ROUTE_NATIVE: "1"
+      PAITON_FN_R4_SKIP_COLD_FRAC: "0"
+      PAITON_FN_R4_SKIP_COLD_W: "0"
+      PAITON_FN_R4_SKIP_RENORM: "1"
+      PAITON_FN_R4_STEP_PROF: "1"
+      PAITON_FN_R4_SWAP: "32"
+      PAITON_FN_R4_SWAP_STEP: "48"
+      PAITON_FN_R4_TC_WAIT_MAX: "300"
+      PAITON_FN_R4_TIMING: "1"
+      PAITON_FN_R4_TRACK_DECAY: "0.85"
+      PAITON_FN_R4_TRACK_EVERY: "4"
+      PAITON_FN_R4_TRACK_K: "24"
+      PAITON_FN_R4_TS: "0"
+      PAITON_FN_R4_TS_N: "64"
+      PAITON_FN_R4_VRAM_LOG: "0"
+      PAITON_FN_R4_W8A16: "1"
+      PAITON_FN_R4_W8A16_CACHE_MB: "1960"
+      PAITON_FN_R4_W8A16_SHARED: "1"
+      PAITON_FN_R8_CASE_A: "0"
+      PAITON_FN_R8_CKPT: auto
+      PAITON_FN_R8_CKPTS: "3"
+      PAITON_FN_R8_DEBUG: "0"
+      PAITON_FN_R8_DIR: /r8
+      PAITON_FN_R8_HOST_PAGE_GB: "0"
+      PAITON_FN_R8_HOST_VERIFY: "0"
+      PAITON_FN_R8_MIXCAP: "1"
+      PAITON_FN_R8_MULTI: "1"
+      PAITON_FN_R8_MULTI_VRAM: "1"
+      PAITON_FN_R8_NAT_MAX: "16384"
+      PAITON_FN_R8_PARK: "1"
+      PAITON_FN_R8_SHARED_SLOTS: "3"
+      PAITON_FN_R8_SNAP: "0"
+      PAITON_FN_R8_TIMING: "1"
+      PAITON_FN_RECOVERSSM: "1"
+      PAITON_FN_ROUTE_PLAN: "1"
+      PAITON_FN_SCORE_LAYOUT: "3"
+      PAITON_FN_SPEC_STATE_FIX: "1"
+      PAITON_FN_STEP_PREP: "1"
+      PAITON_FN_TRUNK_ACT: bf16
+      PAITON_FN_VISION_MAX_PIXELS: "1048576"
+      PAITON_FN_VIT_HOST: "1"
+      PAITON_FN_VIT_MLP_ROWS: "2048"
+      PAITON_FN_VSTRA_DIR: /r15
+      PAITON_FN_VSTRA_PLAN: /dev/shm/vstra_plan.json
+      PAITON_FN_W8A8_PROMPT: "1"
+      PAITON_MOE_GROUPED_PATH: /opt/paiton/runtime/moe-grouped
+      PAITON_PLUGIN_MODE: flashnext
+      PAITON_RUNTIME_COMPAT_FLOW: "0"
+      PYTHONPATH: /r15
+      PYTORCH_ALLOC_CONF: expandable_segments:True,per_process_memory_fraction:0.96
+      R4_LIB: /r4/libr4.so
+      ROCR_VISIBLE_DEVICES: GPU-2ef270f59296691b
+      USER: paiton
+      VLLM_CACHE_ROOT: /cache
+      VLLM_DISABLE_PAITON_PLATFORM: "1"
+      VLLM_ENABLE_V1_MULTIPROCESSING: "1"
+      VLLM_PLUGINS: register_paiton_models
+      VLLM_ROCM_USE_AITER: "0"
+      VLLM_ROCM_USE_AITER_UNIFIED_ATTENTION: "0"
+    group_add:
+      - video
+      - "993"
+    image: ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261017-r1@sha256:b801bafd3f4cbc04b99153180514845894f98554f49fccdbfe0d6344b47034d9
+    labels:
+      vstra.version: 0.8.6
+    network_mode: host
+    restart: unless-stopped
+    security_opt:
+      - seccomp=unconfined
+    shm_size: "17179869184"
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+      memlock:
+        soft: -1
+        hard: -1
+    user: 1000:1000
+    volumes:
+      - type: bind
+        source: /models/ck
+        target: /models/ck
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /models/view
+        target: /models/view
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/t10/cache-t10b
+        target: /cache
+        bind: {}
+      - type: bind
+        source: /var/lib/vstra/ple-local
+        target: /models/ple-raw
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/r4/ov/moe_native.py
+        target: /usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/moe_native.py
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/vis_ov2b_fd/fnx_experts.py
+        target: /usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/fnx_experts.py
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/r4/ov/moe_native_paiton.py
+        target: /opt/r4/moe_native_paiton.py
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/r4/libple_gather_mt2.so
+        target: /opt/t10/libple_gather_mt.so
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/r4
+        target: /r4
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/r8
+        target: /r8
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/r4/r8/zzzzzzz_paiton_r8.pth
+        target: /usr/local/lib/python3.12/dist-packages/zzzzzzz_paiton_r8.pth
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra
+        target: /r15
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/zzzzzz_vstra.pth
+        target: /usr/local/lib/python3.12/dist-packages/zzzzzz_vstra.pth
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/vis/plugin/vision.py
+        target: /usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/vision.py
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/vis/plugin/mm_ids.py
+        target: /usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/mm_ids.py
+        read_only: true
+        bind: {}
+      - type: bind
+        source: /opt/vstra/vis/plugin/vit_host.py
+        target: /usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/vit_host.py
+        read_only: true
+        bind: {}

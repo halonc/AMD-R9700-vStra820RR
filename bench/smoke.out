@@ -1,0 +1,7 @@
+SMOKE T1_text PASS http=200 len=43
+SMOKE T2_image PASS QSUM=VIS QSUM ok=12/12 rc=0
+SMOKE T3_c3hit PASS prompt_tokens=6633 hitB 0→1
+SMOKE T4_conc2 PASS a={'http': 200, 'n': 66, 'finish': 'stop'} b={'http': 200, 'n': 46, 'finish': 'length'}
+SMOKE T5_logs PASS 错误/!!! VSTRA=0 c3geom match=1 mixcap=True vision=True
+SMOKE DURATION 64s（≤600）
+SMOKE VERDICT PASS

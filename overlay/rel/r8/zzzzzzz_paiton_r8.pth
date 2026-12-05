@@ -1,0 +1,1 @@
+import os, sys; os.environ.get('PAITON_FN_R8_PARK', '0') == '1' and (sys.path.append(os.environ.get('PAITON_FN_R8_DIR', '/r8')) or __import__('r8_park').bootstrap())

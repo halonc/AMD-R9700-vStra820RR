@@ -1,0 +1,75 @@
+name: vstra820rr
+
+# vStra820RR — Qwen3.8-Flash-Next on one R9700 in stock vLLM 0.29 + the Paiton plugin.
+# The image is public and pinned by digest; this compose only mounts our 4 MB runtime delta
+# on top of it. No build step, no secrets, no host-specific paths outside the .env file.
+
+services:
+  vstra:
+    image: ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261017-r1@sha256:b801bafd3f4cbc04b99153180514845894f98554f49fccdbfe0d6344b47034d9
+    container_name: vstra
+    restart: unless-stopped
+    network_mode: host
+    shm_size: "17179869184"
+    security_opt:
+      - seccomp=unconfined
+    cap_add:
+      - SYS_NICE
+    group_add:
+      - video
+      - "${RENDER_GID:-993}"
+    user: "${VSTRA_UID:-1000}:${VSTRA_GID:-1000}"
+    ulimits:
+      core: { soft: 0, hard: 0 }
+      memlock: { soft: -1, hard: -1 }
+    devices:
+      - /dev/kfd
+      - /dev/dri
+    env_file:
+      - ./env/v-fd1.env
+    entrypoint:
+      - bash
+    command:
+      - -c
+      - |
+        if [ -d /opt/paiton/cache-seed/a8 ] && [ -z "$$(ls -A /cache 2>/dev/null)" ]; then
+          cp -a /opt/paiton/cache-seed/a8/. /cache/
+        fi
+        exec python3 /r15/vstra_plan.py --write /dev/shm/vstra_plan.json --exec -- \
+          python3 -m vllm.entrypoints.openai.api_server \
+          --model /models/view --tokenizer /models/view --dtype bfloat16 \
+          --max-model-len 204800 --max-num-seqs 8 --max-num-batched-tokens 16384 \
+          --kv-cache-memory-bytes 6174015488 --no-enable-prefix-caching --language-model-only \
+          --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_xml \
+          --seed 0 --tensor-parallel-size 1 \
+          --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}' \
+          --compilation-config '{"mode":"VLLM_COMPILE","backend":"eager","cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16],"splitting_ops":["vllm::paiton_fn_moe_fused","vllm::paiton_fn_moe_fin","vllm::paiton_fn_row_native","vllm::qwen4_exp_amd_ple_ngram_embedding","vllm::qwen4_exp_ple_short_conv","vllm::paiton_fn_gdn","vllm::paiton_fn_qsa","vllm::paiton_fn_moe"],"pass_config":{"fuse_norm_quant":false,"fuse_act_quant":false,"fuse_attn_quant":false,"enable_sp":false,"fuse_gemm_comms":false,"fuse_allreduce_rms":false,"fuse_act_padding":false,"fuse_rope_kvcache":false,"fuse_qk_norm_rope_kvcache":false,"enable_qk_norm_rope_fusion":false,"fuse_rope_kvcache_cat_mla":false,"fuse_mla_dual_rms_norm":false},"debug_dump_path":"/cache/r4bfx"}' \
+          --served-model-name 8080-Q3.8-Flash-N-vStra820RR \
+          --host 0.0.0.0 --port 8080 \
+          --mm-encoder-attn-backend triton_attn --limit-mm-per-prompt '{"image":2}' \
+          --middleware vstra_vis_mw.vision_guard
+    volumes:
+      # weights / caches — set these four in .env
+      - "${MODEL_DIR:?set MODEL_DIR}:/models/view:ro"
+      - "${CKPT_DIR:?set CKPT_DIR}:/models/ck:ro"
+      - "${PLE_DIR:?set PLE_DIR}:/models/ple-raw:ro"
+      - "${CACHE_DIR:?set CACHE_DIR}:/cache"
+      # our runtime delta (4 MB)
+      - ./overlay/rel:/r15:ro
+      - ./overlay/rel/r8:/r8:ro
+      - ./runtime:/r4:ro
+      # files the plugin imports from fixed paths
+      - ./runtime/moe_native.py:/usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/moe_native.py:ro
+      - ./overlay/rel/vis_ov2b_fd/fnx_experts.py:/usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/fnx_experts.py:ro
+      - ./overlay/rel/vis/plugin/vit_host.py:/usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/vit_host.py:ro
+      - ./overlay/rel/vis/plugin/mm_ids.py:/usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/mm_ids.py:ro
+      - ./overlay/rel/vis/plugin/vision.py:/usr/local/lib/python3.12/dist-packages/paiton_vllm_plugin/flashnext/vision.py:ro
+      - ./overlay/rel/zzzzzz_vstra.pth:/usr/local/lib/python3.12/dist-packages/zzzzzz_vstra.pth:ro
+      - ./overlay/rel/r8/zzzzzzz_paiton_r8.pth:/usr/local/lib/python3.12/dist-packages/zzzzzzz_paiton_r8.pth:ro
+      - ./runtime/moe_native_paiton.py:/opt/r4/moe_native_paiton.py:ro
+      - ./runtime/libple_gather_mt2.so:/opt/t10/libple_gather_mt.so:ro
+
+# Quick start:
+#   cp env/v-fd1.env.example .env
+#   docker compose up
+# Health: curl -f http://127.0.0.1:8080/health   (first start ~6-8 min: weights + repack)

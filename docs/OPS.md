@@ -1,0 +1,103 @@
+# Operations
+
+## Start
+
+```bash
+cp .env.example .env          # set MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
+docker compose up -d
+```
+
+First start takes **6–8 minutes** (weights load ~350 s, expert repack, graph capture).
+Readiness:
+
+```bash
+until curl -fsS http://127.0.0.1:8080/health; do sleep 10; done
+curl -s http://127.0.0.1:8080/v1/models | jq '.data[].id'
+# -> ["8080-Q3.8-Flash-N-vStra820RR"]
+```
+
+## The memory plan
+
+`vstra_plan.py` runs before vLLM, probes the host, and writes
+`/dev/shm/vstra_plan.json`. The overlay and `r8` read only that file. The plan
+prints one `VSTRA PLAN` line and every consumer prints a `PLAN-READ` line with the
+same digest — if two digests differ, stop and report it.
+
+The planner refuses to start on:
+
+- a GPU that is not an R9700;
+- less than ~30.5 GiB free VRAM at start;
+- an unsupported memory topology (it degrades, but logs `!!! VSTRA REFUSE`).
+
+## Environment switches
+
+| Variable | Default | Effect |
+|---|---|---|
+| `PAITON_FN_GUARD` | 1 | runtime guard; `0` = off (not recommended) |
+| `PAITON_FN_MM_IDS` | 1 | image steps use `inputs_embeds`; `0` = text-only |
+| `PAITON_FN_VIT_HOST` | 1 | vision tower on the host; `0` = resident (OOM risk) |
+| `PAITON_FN_R8_MULTI` | on in C3 builds | multi-conversation parking |
+| `PAITON_FN_R8_DISK_DIR` | unset | NVMe parking tier; unset = off |
+| `FRESH_DEC_M` / `PAITON_FN_R4_CONT_DEC_M` | 640 | max rows routed through the decode path |
+| `PAITON_FN_BUDGET_*` | from plan | do not hand-edit; the planner owns them |
+
+Variants shipped in `env/`: `V-fd1` (FD + vision + C3 + mixcap + guard, the measured
+configuration). The historical `X-fd1` (text-only) and `V-fd0` differ only in the
+three variables above.
+
+## Guard levels
+
+Watch `docker logs | grep 'VSTRA GUARD'`:
+
+- `G0` normal
+- `G1` page cache dropped, C3 host writes frozen
+- `G2` C3 slab shrunk, vision dropped
+- `G3` new requests above 32K get 503, vision refused, running batch kept
+
+All actions are reversible; `G0` unfreezes C3. If you see `G2`/`G3` without memory
+pressure, the plan was wrong: check `VSTRA MEASURE` and the `F` line.
+
+## Rollback
+
+The container is stateless; the weights and the env are the state.
+
+```bash
+docker compose down
+git checkout <previous-tag>   # or edit env back
+docker compose up -d
+```
+
+Checkpoints of the machine this was measured on are not published; the compose +
+env pair is the reproducible unit.
+
+## Monitoring
+
+- `/metrics` — vLLM's Prometheus endpoint: running/waiting, TTFT/ITL histograms, KV
+  usage, request counts.
+- `docker logs` lines worth alerting on:
+  - `!!! VSTRA` (plan mismatch, allocator refusal, guard action)
+  - `Traceback`, `EngineDead`, `OOM`
+  - `R14SWAP` / `CSWAP` — container swap must stay 0
+  - `GUARD level G2` or `G3`
+- The 32K middleware returns 503 above 32K at G3; clients should retry.
+
+## Known issues after the 2026-12-05 go-live
+
+Three defects were found by the stress window and fixed in this tree, but they are
+the kind of code that needs a soak before you trust it:
+
+1. **Guard acting before the engine is ready.** Fixed: the guard only logs until the
+   first schedule.
+2. **C3 freeze never unfreezing.** Fixed: `G0` calls `c3_unfreeze`.
+3. **Mixed-batch limiter reserving 4 rows instead of 64.** Fixed: the other requests
+   are reserved `max(1 + spec, 64)` rows.
+
+If you run an older tree, avoid long-lived memory pressure: the parking layer can
+stay frozen until restart.
+
+## Capacity
+
+- 4 concurrent 32K conversations is the comfortable operating point.
+- 8 streams work but leave the CUDA-graph path; aggregate is ~127 tok/s.
+- A single 200K prompt costs ~55 s of prefill; do not mix it with interactive traffic
+  unless you accept the stall.

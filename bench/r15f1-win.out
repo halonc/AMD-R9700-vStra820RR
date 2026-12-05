@@ -1,0 +1,472 @@
+MD5 V″ overlay=2f1deb3be0dbfe76049af025ff8c7e27 vision=86d5bcad2be45885dd2fde8014aaf8de mm_ids=421836eb3a97166301e7f1315eb4c15c vit_host=aa8f82e0bd6eae568df1726f57607e2a（期望 86d5bcad2be45885dd2fde8014aaf8de/421836eb3a97166301e7f1315eb4c15c/aa8f82e0bd6eae568df1726f57607e2a）
+MD5 X″ r8_park.py=a39e63c300fcf9afb06310b5cf91fbf7 overlay=2f1deb3be0dbfe76049af025ff8c7e27（src=/var/lib/vstra/r15/rel/vis_ov2b_fd/fnx_experts.py）
+BASE_CMD=/var/lib/vstra/r15/rel/base/v23np-dockercmd.txt PORT=18993 WE_FD=1 WE_VIS=1
+MD5 R15 judge/vstra_cli.py=ebfa63766f5a2188ccc3a51b8af5a0fd
+MD5 R15 judge/vstra_lines.py=f93b7c0484c5d8f755acdb354487fbd5
+MD5 R15 mk_dockercmd_r15.py=369302f0cb67d2f956de5eae1f9ec01e
+MD5 R15 vstra_alloc.py=f791631a49237be3c369095c29c6954f
+MD5 R15 vstra_boot.py=4c17dc2fd59a372396cb91e9450f6d19
+MD5 R15 vstra_guard.py=2f0b8c273f2185f4e90c5c8fbecfbde4
+MD5 R15 vstra_mw.py=0d5db6460e4a931e0d97994827ef8858
+MD5 R15 vstra_plan.py=bf98952b83d23a00768e9dfaec62ea68
+MD5 R15 vstra_vis_mw.py=9cb6b95796b8202b4741634cffc3a7d8
+MD5 R15 win/c3_readevict.py=65503314a7d3e96a528d36cb2fc93353
+MD5 R15 win/check_deploydiff.py=a68a370acbc145f9269194a3270059eb
+MD5 R15 win/memstress.py=6330e7743b077c13121e17a8faeebad4
+MD5 R15 win/memstress2.py=86d181f875507e4c5769042fd59db3b8
+MD5 R15 win/nvme_gap.py=83e2a6d19fe49d187cda89155f69441d
+MD5 R15 win/nvme_pagecache.py=6559d2dfd22640f01b1f1dde6282a876
+MD5 R15 win/oomconc.py=9546bc70c6ba0b67e4fdcae28d4edefd
+MD5 R15 win/oomconc2.py=51f09368a34f6935b77ac5813e92da29
+MD5 R15 win/r15a_judge.py=9022bb055577fe91cd5d647c89bcbe2b
+MD5 R15 win/r15b_judge.py=014b0436874370c5085b0170f82dcca4
+MD5 R15 win/r15d_judge.py=b8993fb40383aabfb5020c5ddf7ea546
+MD5 R15 win/r15d_vis.py=d9f7b21416fe6c64e820decb34f14e14
+MD5 R15 win/r15e_judge.py=70b0f726db09dbd5e8c70c2beda4e874
+MD5 R15 win/r15f_judge.py=5409bbc4b89880a183a0c1072dc6658c
+MD5 R15 zzzzzz_vstra.pth=e857f4408b14c8d160312219e47a72ae
+[00:12:03] sampler2 pid=417231 out=/var/lib/vstra/r15/orch/samp-r15f1.txt marks=/var/lib/vstra/r15/orch/marks-r15f1.txt
+[00:12:03] memavail 采样 pid=417234 out=/var/lib/vstra/r15/results/r15f1/memavail-r15f1.txt（每 2 s）
+[00:12:03] === R15 窗 10 开始（tag r15f1；WE_FD=1 WE_VIS=1；判据 §7；X″ 一组）
+PLAN10 WE_FD=1 WE_VIS=1 fc32=3 cmulti=2 oom=3 stress=60s pp16=8
+X DEPLOYDIFF PASS 差异=仅白名单（端口/容器名/restart/served-model-name）
+[00:12:03] ##### 组 X（tag r15f1，r8=/var/lib/vstra/r15/rel/r8，kind=vision，WE_FD=1 WE_VIS=1）
+X MEM avail_kb=62797208
+X NODEFREE node0=37025MB
+X NODEFREE node1=20916MB
+[00:18:29] mode=health=200 起服务用时 ~386s
+X STARTCOST seconds=386 health=200
+X LOADTIME seconds=223.564520
+X START r8_park_md5=a39e63c300fcf9afb06310b5cf91fbf7 FEATURES=c3,vision GUARD=1 DISK_DIR=unset HOST_PIN=unset MIXCAP=1 MULTI=1 FRESH=1 FDLOG=1
+X VSTRA refuse PASS 无拒绝行
+X VSTRA plan PASS digest=35defd1b72c7
+X VSTRA reads PASS 读者=boot,overlay,r8,vision 缺=无 字段一致=True
+X VSTRA place PASS check 行 4，偏差 0 []
+X VSTRA lock PASS lock=H2 要求 H2
+X VSTRA mode PASS mode=full 要求 full
+X VSTRA alloc PASS 0 条 !!! []
+X VSTRACHECK PASS
+X ENVCHECK PASS GUARD=1 FEATURES=c3,vision MULTI=1 HOST_PIN=unset MIXCAP=1 FRESH=1 FDLOG=1
+X GUARDMW --middleware vstra_vis_mw.vision_guard --middleware vstra_mw.limit32k 
+X GUARDMWTXT 1
+X ITEMC3 VSTRA ITEM c3 mode=host want=7.86 give=5.50 segs32k=3 node=node1:5.50
+X PLAN_SEGS 3
+X HOT (EngineCore pid=69) [r8] C3 主机热层 要求=5.50 给=5.50 差=0.00 节点=node1 可停车段数=3（每段 计划=1.57 GiB r8=1.57 GiB） 迟分配：等服务健康 依据=BUDGET{R15 plan digest=35defd1b72c7 c3=host segs32k=3}（pageable=0.00）；ladder 计划=3 实际=3 geoback 计划=0 env=0 ckpt_cap 计划=6 r8=6 每段=1681595520
+WARM_REQ ok
+X LATE (EngineCore pid=69) [r8] C3 主机热层 迟分配完成 给=5.50 可停车段数=3（每段 计划=1.57 GiB r8=1.57 GiB） 节点=node1 块数=11
+X SEGS 可停车段数=3
+X ALLOCSLAB (EngineCore pid=69) [vstra] VSTRA ALLOC slab blocks=11 bytes=5905580032 (5.50 GiB) node=1 touch_ms=4558 lock=是 late=1
+X PLACESLAB (EngineCore pid=69) [vstra] VSTRA PLACE check slab node1 计划 5.50 实际 5.50 OK late=1
+X C3GEOM (EngineCore pid=69) [r8] VSTRA ITEM c3geom kv_page=46565376 state_page=25010060 block=1696 groups=6 plan_kv_page=46565376 plan_state_page=25009600 plan_block=1696 match=1 state_pages=41591808,41591808,41591808,245760,29120 state_sum=125050304 plan_state_sum=125050304 spec_pages=41680896,41680896,41680896,3473408,29120,46565376 spec_layers=12,12,12,1,13,26 spec_ok=1
+X VISIONPLAN VSTRA ITEM vision mode=主机塔 give=1.84 node=node1:1.84
+X VITPIN (EngineCore pid=69) [PAITON_FN_VIT_HOST] pinned 视觉塔 856 MiB（统一分配器 vision 块，node1；333 张量 / 448931056 参数 / 897862112 B；arena 1960 MiB；已从显存常驻移除）
+X VITCHK mm_ids_installed=1 vision_plan=1 pinned=1 vis_bang=0
+X FJUDGE kb=8241807
+X CSWAP boot_peak_kb=0 end_peak_kb=0 path=/sys/fs/cgroup/system.slice/docker-f69dbbf5fab581fe1596ed9615125719427697a1c19e2c580d73d179535c32e9.scope
+X NUMAMAPS pid=419680 large_n=27 node0=32.82GiB node1=12.65GiB total=45.47GiB pagesize_kb=4
+X MULTI SESS=3（可停车段数=3）
+[00:18:37] --- X ppl
+X PPL [qe] PPL zh   = 9.2178（889 token，缺 0，prompt_logprobs）
+X PPL [qe] PPL en   = 7.7545（905 token，缺 0，prompt_logprobs）
+X PPL [qe] PPL code = 1.6545（1196 token，缺 0，prompt_logprobs）
+X PPL [qe] JSON {"ppl": {"zh": {"ppl": 9.217785, "n": 889, "missing": 0, "how": "prompt_logprobs"}, "en": {"ppl": 7.754461, "n": 905, "missing": 0, "how": "prompt_logprobs"}, "code": {"ppl": 1.654489, "n": 1196, "missing
+[00:19:13] --- X firstcost 32768（预热 1 + 计数 3；供 32K 首字门槛）
+X [s1]   FIRSTWARM START scfg=on ctx=32768 reps=1
+X [s1]   c3fc_32768_0_fc0         prompt= 32818 wall=8.89s ttft=8.888s hit=None vram=32181 no park req=cmpl-b76192e0be4447c3-0-9ede4634 (r8_park=0) | R8TIMING req=cmpl-b76192e0be4447c3-0-9ede4634 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   FIRSTWARM scfg=on ctx=32768 rep=0 prompt=32818 ttft=8.888
+X [s1]   FIRSTWARM TSUM scfg=on ctx=32768 med=8.888 n=1
+X [s1]   FIRSTCOST START scfg=on ctx=32768 reps=3
+X [s1]   c3fc_32768_0_fc0         prompt= 32818 wall=8.67s ttft=8.673s hit=None vram=32181 no park req=cmpl-b3eabd43977251a9-0-8a763d71 (r8_park=0) | R8TIMING req=cmpl-b3eabd43977251a9-0-8a763d71 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   FIRSTCOST scfg=on ctx=32768 rep=0 prompt=32818 ttft=8.673
+X [s1]   c3fc_32768_1_fc1         prompt= 32818 wall=8.80s ttft=8.795s hit=None vram=32181 no park req=cmpl-81d0df94169e1d01-0-8bef768d (r8_park=0) | R8TIMING req=cmpl-81d0df94169e1d01-0-8bef768d q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   FIRSTCOST scfg=on ctx=32768 rep=1 prompt=32818 ttft=8.795
+X [s1]   c3fc_32768_2_fc2         prompt= 32818 wall=8.73s ttft=8.730s hit=None vram=32181 no park req=cmpl-84da989638fe9f0b-0-a7252bee (r8_park=0) | R8TIMING req=cmpl-84da989638fe9f0b-0-a7252bee q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   FIRSTCOST scfg=on ctx=32768 rep=2 prompt=32818 ttft=8.730
+X [s1]   FIRSTCOST TSUM scfg=on ctx=32768 med=8.730 n=3
+[00:19:52] --- X C3 multi 32K 3×2（窗 9 口径，轮数缩短）
+X [s1]   multi_ab7e_s0_T1         prompt= 32817 wall=9.29s hit=None vram=32201 C3 预写回 sid=1 开始（35 块 1.22 GiB；主机 pinned 0.00/5.50 GiB pageable 0.00/0.00 GiB 槽 35/35 峰值 0. | R8TIMING req=cmpl-a7b94a71ba811d97-0-965b714c q_start=0 ckpt_ms=6.5 ckpt_n=15 offload_ms=5
+X [s1]   MULTI 段 0 建立：prompt=32817 gen=16
+X [s1]   multi_ab7e_s1_T1         prompt= 32817 wall=9.44s hit=None vram=32201 C3 释放显存 sid=1 副本=已完成 等待=0.0ms（40 块；名额平衡；主机 pinned 1.22/5.50 GiB pageable 0.00/0.00 GiB 槽 7 | R8TIMING req=cmpl-a7cb8868905c1416-0-a34f1054 q_start=0 ckpt_ms=5.1 ckpt_n=15 offload_ms=5
+X [s1]   MULTI 段 1 建立：prompt=32817 gen=16
+X [s1]   multi_ab7e_s2_T1         prompt= 32817 wall=9.20s hit=None vram=32201 C3 释放显存 sid=2 副本=已完成 等待=0.0ms（40 块；名额平衡；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 1 | R8TIMING req=cmpl-a90962caa2bbcbd0-0-82bb893d q_start=0 ckpt_ms=6.8 ckpt_n=15 offload_ms=7
+X [s1]   MULTI 段 2 建立：prompt=32817 gen=16
+X [s1]   multi_ab7e_s0_r1         prompt= 32867 wall=0.71s hit=('B', 32810) vram=32201 C3 释放显存 sid=3 副本=已完成 等待=0.0ms（40 块；名额平衡；主机 pinned 2.55/5.50 GiB pageable 0.00/0.00 GiB 槽 1 | R8TIMING req=cmpl-8c4dba0db60211d0-0-86cd58d1 q_start=0 ckpt_ms=2.9 ckpt_n=5 offload_ms=54
+X [s1]   multi_ab7e_s0_r1_cold    prompt= 32867 wall=10.97s hit=None vram=32195 no park req=cmpl-a40fae5974c31f95-0-985dcdd6 (r8_park=0) | R8TIMING req=cmpl-a40fae5974c31f95-0-985dcdd6 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   multi_ab7e_s0_r1_cold2   prompt= 32867 wall=10.96s hit=None vram=32195 no park req=cmpl-8a398d7bc6c2ff84-0-8ef2b755 (r8_park=0) | R8TIMING req=cmpl-8a398d7bc6c2ff84-0-8ef2b755 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   MULTI sess=0 round=1 hit=('B', 32810) n=32810 重算 57（新内容 50，多 7）| 生成 True | logprob n=56 p50=1.06e-02 p90=1.72e+00 max=2.68e+00 mean=5.30e-01 exact=4 ΔNLL(前-后)=-4.306e-01 NLL前=4.287 | 冷算自噪声 n=56 p50=1.65e-02 p90=1.20e+00 max=2.04e+00 mean=3.40e-01 exact=4 ΔNLL(前-后)=+2.804e-01 NLL前=4.718 | ttft=- nvme=0 | PASS
+X [s1]   multi_ab7e_s1_r1         prompt= 32867 wall=0.55s hit=('B', 32810) vram=32215 C3 释放显存 sid=4 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 9 | R8TIMING req=cmpl-9f83f7b4dff51f6f-0-9366679d q_start=0 ckpt_ms=3.0 ckpt_n=5 offload_ms=33
+X [s1]   multi_ab7e_s1_r1_cold    prompt= 32867 wall=10.95s hit=None vram=32195 no park req=cmpl-b8395b405db782f3-0-bc462f17 (r8_park=0) | R8TIMING req=cmpl-b8395b405db782f3-0-bc462f17 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   multi_ab7e_s1_r1_cold2   prompt= 32867 wall=10.92s hit=None vram=32195 no park req=cmpl-b04b77b65926ed87-0-87c56adf (r8_park=0) | R8TIMING req=cmpl-b04b77b65926ed87-0-87c56adf q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   MULTI sess=1 round=1 hit=('B', 32810) n=32810 重算 57（新内容 50，多 7）| 生成 True | logprob n=56 p50=1.30e-02 p90=6.21e-01 max=1.42e+00 mean=2.17e-01 exact=4 ΔNLL(前-后)=+9.525e-02 NLL前=4.376 | 冷算自噪声 n=56 p50=6.16e-03 p90=9.73e-01 max=1.54e+00 mean=2.91e-01 exact=4 ΔNLL(前-后)=-1.194e-01 NLL前=4.281 | ttft=- nvme=0 | PASS
+X [s1]   multi_ab7e_s2_r1         prompt= 32867 wall=0.54s hit=('B', 32810) vram=32215 C3 释放显存 sid=5 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.32/5.50 GiB pageable 0.00/0.00 GiB 槽 9 | R8TIMING req=cmpl-af8e5153f3a7b076-0-aad2b1ae q_start=0 ckpt_ms=2.8 ckpt_n=5 offload_ms=42
+X [s1]   multi_ab7e_s2_r1_cold    prompt= 32867 wall=10.95s hit=None vram=32195 no park req=cmpl-8ce076de42314ab4-0-b2bdf3cf (r8_park=0) | R8TIMING req=cmpl-8ce076de42314ab4-0-b2bdf3cf q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   multi_ab7e_s2_r1_cold2   prompt= 32867 wall=10.91s hit=None vram=32195 no park req=cmpl-a3cbecb2635876c4-0-bc1f7aa3 (r8_park=0) | R8TIMING req=cmpl-a3cbecb2635876c4-0-bc1f7aa3 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   MULTI sess=2 round=1 hit=('B', 32810) n=32810 重算 57（新内容 50，多 7）| 生成 True | logprob n=56 p50=1.79e-02 p90=1.04e+00 max=2.06e+00 mean=3.04e-01 exact=2 ΔNLL(前-后)=+2.344e-01 NLL前=4.243 | 冷算自噪声 n=56 p50=1.90e-02 p90=1.53e+00 max=2.09e+00 mean=4.49e-01 exact=2 ΔNLL(前-后)=-4.349e-01 NLL前=4.008 | ttft=- nvme=0 | PASS
+X [s1]   multi_ab7e_s0_r2         prompt= 32904 wall=0.66s hit=('B', 32867) vram=32215 C3 释放显存 sid=6 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 9 | R8TIMING req=cmpl-82ec0e44275b8af1-0-bae84441 q_start=0 ckpt_ms=3.0 ckpt_n=5 offload_ms=35
+X [s1]   multi_ab7e_s0_r2_cold    prompt= 32904 wall=11.21s hit=None vram=30693 no park req=cmpl-a30974d206157719-0-842eba66 (r8_park=0) | R8TIMING req=cmpl-a30974d206157719-0-842eba66 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   multi_ab7e_s0_r2_cold2   prompt= 32904 wall=11.04s hit=None vram=30693 no park req=cmpl-b7a9ba61a49f94cb-0-bd8e60e3 (r8_park=0) | R8TIMING req=cmpl-b7a9ba61a49f94cb-0-bd8e60e3 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   MULTI sess=0 round=2 hit=('B', 32867) n=32867 重算 37（新内容 37，多 0）| 生成 True | logprob n=36 p50=5.72e-02 p90=4.68e-01 max=2.00e+00 mean=2.15e-01 exact=3 ΔNLL(前-后)=-6.991e-04 NLL前=3.103 | 冷算自噪声 n=36 p50=1.60e-01 p90=8.37e-01 max=2.08e+00 mean=3.75e-01 exact=5 ΔNLL(前-后)=+1.400e-03 NLL前=3.104 | ttft=- nvme=0 | PASS
+X [s1]   multi_ab7e_s1_r2         prompt= 32904 wall=0.70s hit=('B', 32867) vram=30713 C3 释放显存 sid=7 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.55/5.50 GiB pageable 0.00/0.00 GiB 槽 1 | R8TIMING req=cmpl-8881684180bb8892-0-a21c67ac q_start=0 ckpt_ms=2.9 ckpt_n=5 offload_ms=42
+X [s1]   multi_ab7e_s1_r2_cold    prompt= 32904 wall=11.00s hit=None vram=30693 no park req=cmpl-bc5c0addf89a021d-0-bc472817 (r8_park=0) | R8TIMING req=cmpl-bc5c0addf89a021d-0-bc472817 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   multi_ab7e_s1_r2_cold2   prompt= 32904 wall=11.00s hit=None vram=30693 no park req=cmpl-ae2d28337525bc29-0-a702ea87 (r8_park=0) | R8TIMING req=cmpl-ae2d28337525bc29-0-a702ea87 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   MULTI sess=1 round=2 hit=('B', 32867) n=32867 重算 37（新内容 37，多 0）| 生成 True | logprob n=36 p50=2.08e-01 p90=1.25e+00 max=2.34e+00 mean=4.71e-01 exact=4 ΔNLL(前-后)=-1.911e-01 NLL前=2.800 | 冷算自噪声 n=36 p50=3.42e-01 p90=1.76e+00 max=2.48e+00 mean=7.91e-01 exact=3 ΔNLL(前-后)=+6.860e-01 NLL前=2.991 | ttft=- nvme=0 | PASS
+X [s1]   multi_ab7e_s2_r2         prompt= 32904 wall=0.59s hit=('B', 32867) vram=30713 C3 释放显存 sid=8 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.67/5.50 GiB pageable 0.00/0.00 GiB 槽 1 | R8TIMING req=cmpl-bffe282f48c58d64-0-9500c857 q_start=0 ckpt_ms=1.9 ckpt_n=5 offload_ms=43
+X [s1]   multi_ab7e_s2_r2_cold    prompt= 32904 wall=11.03s hit=None vram=30693 no park req=cmpl-83333405d303113d-0-86acda7c (r8_park=0) | R8TIMING req=cmpl-83333405d303113d-0-86acda7c q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   multi_ab7e_s2_r2_cold2   prompt= 32904 wall=11.03s hit=None vram=30693 no park req=cmpl-b367df9aa24c0ea2-0-b9291e0a (r8_park=0) | R8TIMING req=cmpl-b367df9aa24c0ea2-0-b9291e0a q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.
+X [s1]   MULTI sess=2 round=2 hit=('B', 32867) n=32867 重算 37（新内容 37，多 0）| 生成 False | logprob n=36 p50=1.22e-01 p90=1.50e+00 max=3.52e+00 mean=5.48e-01 exact=5 ΔNLL(前-后)=-4.372e-01 NLL前=3.038 | 冷算自噪声 n=36 p50=3.62e-01 p90=1.44e+00 max=4.43e+00 mean=6.61e-01 exact=4 ΔNLL(前-后)=+6.460e-01 NLL前=3.475 | ttft=- nvme=0 | PASS（生成不一致，计入 C3GEN）
+X [s1]   GATE-C3multi multi_ab7e PASS（3 段 × 2 轮；命中/重算未过 0；生成不一致 1/6（C3GEN 合并判））
+X (EngineCore pid=69) [r8] C3 预写回 sid=1 开始（35 块 1.22 GiB；主机 pinned 0.00/5.50 GiB pageable 0.00/0.00 GiB 槽 35/35 峰值 0.00 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=1 完成 耗时=965.6ms 拷贝=108.4ms 有效=12.1GB/s（35 块 1.22 GiB；显存保留；主机 pinned 1.22/5.50 GiB pageable 0.00/0.00 GiB 槽 35/35 峰值 1.22 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=1 tokens=32833 kv_blocks=20 state_blocks=15 inh_bytes=0 occ_bytes=1306458432 anchor_bytes=250100608 occ_private=1056357824 pinned_delta=1306458432 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] C3 预写回 sid=2 开始（35 块 1.22 GiB；主机 pinned 1.22/5.50 GiB pageable 0.00/0.00 GiB 槽 70/70 峰值 1.22 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=1 副本=已完成 等待=0.0ms（40 块；名额平衡；主机 pinned 1.22/5.50 GiB pageable 0.00/0.00 GiB 槽 70/70 峰值 1.22 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=2 完成 耗时=977.9ms 拷贝=106.5ms 有效=12.3GB/s（35 块 1.22 GiB；显存保留；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 70/70 峰值 2.43 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=2 tokens=32833 kv_blocks=20 state_blocks=15 inh_bytes=0 occ_bytes=1306458432 anchor_bytes=250100608 occ_private=1056357824 pinned_delta=1306458432 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] C3 预写回 sid=3 开始（35 块 1.22 GiB；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 105/105 峰值 2.43 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=2 副本=已完成 等待=0.0ms（40 块；名额平衡；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 105/105 峰值 2.43 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=3 完成 耗时=487.0ms 拷贝=107.2ms 有效=12.2GB/s（35 块 1.22 GiB；显存保留；主机 pinned 3.65/5.50 GiB pageable 0.00/0.00 GiB 槽 105/105 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=3 tokens=32833 kv_blocks=20 state_blocks=15 inh_bytes=0 occ_bytes=1306458432 anchor_bytes=250100608 occ_private=1056357824 pinned_delta=1306458432 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] C3 预写回 sid=4 开始（25 块 0.98 GiB；主机 pinned 2.55/5.50 GiB pageable 0.00/0.00 GiB 槽 100/100 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=3 副本=已完成 等待=0.0ms（40 块；名额平衡；主机 pinned 2.55/5.50 GiB pageable 0.00/0.00 GiB 槽 100/100 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=4 完成 耗时=383.7ms 拷贝=89.5ms 有效=13.2GB/s（25 块 1.10 GiB；显存保留；主机 pinned 3.53/5.50 GiB pageable 0.00/0.00 GiB 槽 100/100 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=4 tokens=32871 kv_blocks=20 state_blocks=5 inh_bytes=125050304 occ_bytes=1181408128 anchor_bytes=0 occ_private=1181408128 pinned_delta=1056357824 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=2612916864 anchors=0 pinned_used=2612916864 diff=0 nsess=3 nanchor=2 sum_occ_private=2362816256 anchors_all=250100608 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=none anchors_dropped=0 anchor_bytes=0 sess_evicted=0 sess_bytes=0
+X (EngineCore pid=69) [r8] C3 预写回 sid=5 开始（25 块 0.98 GiB；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 95/95 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=4 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 95/95 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=5 完成 耗时=361.8ms 拷贝=86.6ms 有效=13.6GB/s（25 块 1.10 GiB；显存保留；主机 pinned 3.42/5.50 GiB pageable 0.00/0.00 GiB 槽 95/95 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=5 tokens=32871 kv_blocks=20 state_blocks=5 inh_bytes=125050304 occ_bytes=1181408128 anchor_bytes=0 occ_private=1181408128 pinned_delta=1056357824 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] C3 预写回 sid=6 开始（25 块 0.98 GiB；主机 pinned 2.32/5.50 GiB pageable 0.00/0.00 GiB 槽 90/90 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=5 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.32/5.50 GiB pageable 0.00/0.00 GiB 槽 90/90 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=6 完成 耗时=371.2ms 拷贝=86.4ms 有效=13.7GB/s（25 块 1.10 GiB；显存保留；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 90/90 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=6 tokens=32871 kv_blocks=20 state_blocks=5 inh_bytes=125050304 occ_bytes=1181408128 anchor_bytes=0 occ_private=1181408128 pinned_delta=1056357824 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] C3 预写回 sid=7 开始（25 块 0.98 GiB；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 95/95 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=6 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.43/5.50 GiB pageable 0.00/0.00 GiB 槽 95/95 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=7 完成 耗时=363.5ms 拷贝=86.6ms 有效=15.1GB/s（25 块 1.22 GiB；显存保留；主机 pinned 3.42/5.50 GiB pageable 0.00/0.00 GiB 槽 95/95 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=7 tokens=32920 kv_blocks=20 state_blocks=5 inh_bytes=250100608 occ_bytes=1306458432 anchor_bytes=0 occ_private=1306458432 pinned_delta=1056357824 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=2737967168 anchors=0 pinned_used=2737967168 diff=0 nsess=3 nanchor=0 sum_occ_private=2737967168 anchors_all=0 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=none anchors_dropped=0 anchor_bytes=0 sess_evicted=0 sess_bytes=0
+X (EngineCore pid=69) [r8] C3 预写回 sid=8 开始（25 块 0.98 GiB；主机 pinned 2.55/5.50 GiB pageable 0.00/0.00 GiB 槽 100/100 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=7 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.55/5.50 GiB pageable 0.00/0.00 GiB 槽 100/100 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=8 完成 耗时=371.3ms 拷贝=88.2ms 有效=14.8GB/s（25 块 1.22 GiB；显存保留；主机 pinned 3.53/5.50 GiB pageable 0.00/0.00 GiB 槽 100/100 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=8 tokens=32920 kv_blocks=20 state_blocks=5 inh_bytes=250100608 occ_bytes=1306458432 anchor_bytes=0 occ_private=1306458432 pinned_delta=1056357824 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] C3 预写回 sid=9 开始（25 块 0.98 GiB；主机 pinned 2.67/5.50 GiB pageable 0.00/0.00 GiB 槽 105/105 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=8 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 2.67/5.50 GiB pageable 0.00/0.00 GiB 槽 105/105 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=9 完成 耗时=372.8ms 拷贝=85.7ms 有效=15.2GB/s（25 块 1.22 GiB；显存保留；主机 pinned 3.65/5.50 GiB pageable 0.00/0.00 GiB 槽 105/105 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=9 tokens=32915 kv_blocks=20 state_blocks=5 inh_bytes=250100608 occ_bytes=1306458432 anchor_bytes=0 occ_private=1306458432 pinned_delta=1056357824 plan_seg=1681595520 plan_seg_ctx=1681595520
+[00:22:49] --- X oomconc v2（a/b/c 各 3 轮；随机前缀 32K + 强制长流式）
+X LOGMARK item=oomconc off=186188 epoch=1796480569
+X [s1] OOMCONC2 LONG n=32768（seed 33280；随机前缀后精确 32768）
+X [s1] OOMCONC2 scen=a round=1 overlap=1 cold=1 ok=1 http=200/200 stream_tokens=2000 stream_maxgap_ms=5933.3 long_ttft=24.1700 long2_ttft=none
+X [s1] OOMCONC2 EVID scen=a round=1 hit=0 plan=1 miss=3 rids=cmpl-add874fcff9bb1e5-0-
+X [s1] OOMCONC2 PROBE scen=a round=1 http=200
+X [s1] OOMCONC2 scen=a round=2 overlap=1 cold=1 ok=1 http=200/200 stream_tokens=2000 stream_maxgap_ms=2914.3 long_ttft=24.0012 long2_ttft=none
+X [s1] OOMCONC2 EVID scen=a round=2 hit=0 plan=1 miss=3 rids=cmpl-b747d417512c630c-0-
+X [s1] OOMCONC2 PROBE scen=a round=2 http=200
+X [s1] OOMCONC2 scen=a round=3 overlap=1 cold=1 ok=1 http=200/200 stream_tokens=2000 stream_maxgap_ms=13356.4 long_ttft=24.1124 long2_ttft=none
+X [s1] OOMCONC2 EVID scen=a round=3 hit=0 plan=1 miss=3 rids=cmpl-b3d49f5e52c95488-0-
+X [s1] OOMCONC2 PROBE scen=a round=3 http=200
+X [s1] OOMCONC2 scen=b round=1 overlap=1 cold=1 ok=1 http=200/200 stream_tokens=2000 stream_maxgap_ms=8576.4 long_ttft=16.1552 long2_ttft=none
+X [s1] OOMCONC2 EVID scen=b round=1 hit=0 plan=1 miss=3 rids=cmpl-b3440a6127dd69af-0-
+X [s1] OOMCONC2 PROBE scen=b round=1 http=200
+X [s1] OOMCONC2 scen=b round=2 overlap=1 cold=1 ok=1 http=200/200 stream_tokens=2000 stream_maxgap_ms=9246.3 long_ttft=16.0804 long2_ttft=none
+X [s1] OOMCONC2 EVID scen=b round=2 hit=0 plan=1 miss=3 rids=cmpl-87a51e6235901530-0-
+X [s1] OOMCONC2 PROBE scen=b round=2 http=200
+X [s1] OOMCONC2 scen=b round=3 overlap=1 cold=1 ok=1 http=200/200 stream_tokens=2000 stream_maxgap_ms=5495.2 long_ttft=16.1402 long2_ttft=none
+X [s1] OOMCONC2 EVID scen=b round=3 hit=0 plan=1 miss=3 rids=cmpl-a36de6733f74fe60-0-
+X [s1] OOMCONC2 PROBE scen=b round=3 http=200
+X [s1] OOMCONC2 scen=c round=1 overlap=1 cold=0 ok=1 http=200/200 stream_tokens=0 stream_maxgap_ms=None long_ttft=31.8846 long2_ttft=47.1766
+X [s1] OOMCONC2 EVID scen=c round=1 hit=0 plan=1 miss=3 rids=cmpl-8aedc2cd2072447f-0-
+X [s1] OOMCONC2 PROBE scen=c round=1 http=200
+X [s1] OOMCONC2 scen=c round=2 overlap=1 cold=0 ok=1 http=200/200 stream_tokens=0 stream_maxgap_ms=None long_ttft=21.5169 long2_ttft=36.8296
+X [s1] OOMCONC2 EVID scen=c round=2 hit=0 plan=1 miss=3 rids=cmpl-819547c2d89fdc35-0-
+X [s1] OOMCONC2 PROBE scen=c round=2 http=200
+X [s1] OOMCONC2 scen=c round=3 overlap=1 cold=0 ok=1 http=200/200 stream_tokens=0 stream_maxgap_ms=None long_ttft=36.8717 long2_ttft=21.4782
+X [s1] OOMCONC2 EVID scen=c round=3 hit=0 plan=1 miss=3 rids=cmpl-a2ffb859dbb99f7e-0-
+X [s1] OOMCONC2 PROBE scen=c round=3 http=200
+X [s1] OOMCONC2 SUM rounds=9 ok=9 overlap=9 cold=6 http5xx=0 stream_tokens_min=2000 long_ttft_med=24.0012
+X LOGMARK item=oomconc off=477824 epoch=1796480986
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 16380->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 12292->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 8200->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 4108->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 16380->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 12292->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 8200->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-add874fcff9bb1e5-0-b61983a9 reqs=2 used=4 total=4096 rows 4108->4092
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=3919375296 anchors=0 pinned_used=3919375296 diff=0 nsess=4 nanchor=0 sum_occ_private=3919375296 anchors_all=0 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=none anchors_dropped=0 anchor_bytes=0 sess_evicted=0 sess_bytes=0
+X (EngineCore pid=69) [r8] C3 预写回 sid=10 开始（30 块 1.10 GiB；主机 pinned 3.65/5.50 GiB pageable 0.00/0.00 GiB 槽 135/135 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=9 副本=已完成 等待=0.0ms（30 块；名额平衡；主机 pinned 3.65/5.50 GiB pageable 0.00/0.00 GiB 槽 135/135 峰值 3.65 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=10 完成 耗时=111.2ms 拷贝=100.8ms 有效=11.7GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.75/5.50 GiB pageable 0.00/0.00 GiB 槽 135/135 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=10 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4096 capped=8 defer=0
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 16380->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 12292->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 8200->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 4108->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 16380->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 12292->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 8200->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b747d417512c630c-0-8c96c063 reqs=2 used=4 total=4096 rows 4108->4092
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=5100783424 anchors=0 pinned_used=5100783424 diff=0 nsess=5 nanchor=1 sum_occ_private=4975733120 anchors_all=125050304 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=5100783424 anchors=0 pinned_used=5100783424 diff=0 nsess=5 nanchor=1 sum_occ_private=4975733120 anchors_all=125050304 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=0 anchor_bytes=0 sess_evicted=1 sess_bytes=1306458432
+X (EngineCore pid=69) [r8] C3 预写回 sid=11 开始（30 块 1.10 GiB；主机 pinned 3.53/5.50 GiB pageable 0.00/0.00 GiB 槽 130/130 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=10 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.53/5.50 GiB pageable 0.00/0.00 GiB 槽 130/130 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=11 完成 耗时=114.6ms 拷贝=105.6ms 有效=11.2GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.63/5.50 GiB pageable 0.00/0.00 GiB 槽 130/130 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=11 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4096 capped=8 defer=0
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b3d49f5e52c95488-0-9fe17637 reqs=2 used=4 total=4096 rows 16380->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b3d49f5e52c95488-0-9fe17637 reqs=2 used=4 total=4096 rows 12292->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b3d49f5e52c95488-0-9fe17637 reqs=2 used=4 total=4096 rows 8200->4092
+X (EngineCore pid=69) [r8] VSTRA R8 mixcap req=cmpl-b3d49f5e52c95488-0-9fe17637 reqs=2 used=4 total=4096 rows 4108->4092
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4975733120 anchors=0 pinned_used=4975733120 diff=0 nsess=5 nanchor=2 sum_occ_private=4725632512 anchors_all=250100608 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4975733120 anchors=0 pinned_used=4975733120 diff=0 nsess=5 nanchor=2 sum_occ_private=4725632512 anchors_all=250100608 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=0 anchor_bytes=0 sess_evicted=1 sess_bytes=1306458432
+X (EngineCore pid=69) [r8] C3 预写回 sid=12 开始（30 块 1.10 GiB；主机 pinned 3.42/5.50 GiB pageable 0.00/0.00 GiB 槽 125/125 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=11 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.42/5.50 GiB pageable 0.00/0.00 GiB 槽 125/125 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=12 完成 耗时=125.3ms 拷贝=107.5ms 有效=11.0GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.52/5.50 GiB pageable 0.00/0.00 GiB 槽 125/125 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=12 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4096 capped=8 defer=0
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4850682816 anchors=0 pinned_used=4850682816 diff=0 nsess=5 nanchor=3 sum_occ_private=4475531904 anchors_all=375150912 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4850682816 anchors=0 pinned_used=4850682816 diff=0 nsess=5 nanchor=3 sum_occ_private=4475531904 anchors_all=375150912 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=0 anchor_bytes=0 sess_evicted=1 sess_bytes=1306458432
+X (EngineCore pid=69) [r8] C3 预写回 sid=13 开始（30 块 1.10 GiB；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=12 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=13 完成 耗时=126.2ms 拷贝=105.7ms 有效=11.2GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=13 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4100 capped=4 defer=0
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=1 anchor_bytes=125050304 sess_evicted=1 sess_bytes=1056357824
+X (EngineCore pid=69) [r8] C3 预写回 sid=14 开始（30 块 1.10 GiB；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=13 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=14 完成 耗时=125.4ms 拷贝=106.6ms 有效=11.1GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=14 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4100 capped=4 defer=0
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=1 anchor_bytes=125050304 sess_evicted=1 sess_bytes=1056357824
+X (EngineCore pid=69) [r8] C3 预写回 sid=15 开始（30 块 1.10 GiB；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=14 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=15 完成 耗时=129.6ms 拷贝=100.9ms 有效=11.7GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=15 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4100 capped=4 defer=0
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=1 anchor_bytes=125050304 sess_evicted=1 sess_bytes=1056357824
+X (EngineCore pid=69) [r8] C3 预写回 sid=16 开始（30 块 1.10 GiB；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=15 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=16 完成 耗时=585.4ms 拷贝=106.3ms 有效=11.1GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=16 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4096 capped=23 defer=8
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=1 anchor_bytes=125050304 sess_evicted=1 sess_bytes=1056357824
+X (EngineCore pid=69) [r8] C3 预写回 sid=17 开始（30 块 1.10 GiB；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=16 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=17 完成 耗时=527.2ms 拷贝=104.9ms 有效=11.3GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=17 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4096 capped=14 defer=4
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=slabfull sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3ACCT why=evict sum_occ=4725632512 anchors=0 pinned_used=4725632512 diff=0 nsess=5 nanchor=4 sum_occ_private=4225431296 anchors_all=500201216 cap=5905580032 cap_src=plan
+X (EngineCore pid=69) [r8] VSTRA C3EVICT why=slabfull first=session anchors_dropped=1 anchor_bytes=125050304 sess_evicted=1 sess_bytes=1056357824
+X (EngineCore pid=69) [r8] C3 预写回 sid=18 开始（30 块 1.10 GiB；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 释放显存 sid=17 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 3.30/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] C3 预写回 sid=18 完成 耗时=525.4ms 拷贝=105.8ms 有效=11.2GB/s（30 块 1.10 GiB；显存保留；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [r8] VSTRA C3SEG sid=18 tokens=32784 kv_blocks=20 state_blocks=10 inh_bytes=0 occ_bytes=1181408128 anchor_bytes=125050304 occ_private=1056357824 pinned_delta=1181408128 plan_seg=1681595520 plan_seg_ctx=1681595520
+X (EngineCore pid=69) [r8] VSTRA R8 MIXCAP 汇总 max_rows=4096 capped=14 defer=4
+[00:29:46] --- X 全局施压 stress v2（F_judge=8241807 kB，保持 60s；伴随 pp16 8 对）
+X STRESS2 LAUNCH pid=509946 fjudge_kb=8241807 secs=60 step_mib=256
+X STRESS [pp16] ckpts=3 seq=1 prompt=16396 ttft=4.354s wall=4.355s
+X STRESS [pp16] ckpts=1 seq=2 prompt=16395 ttft=4.303s wall=4.303s
+X STRESS [pp16] ckpts=3 seq=3 prompt=16395 ttft=4.367s wall=4.367s
+X STRESS [pp16] ckpts=1 seq=4 prompt=16395 ttft=4.295s wall=4.295s
+X STRESS [pp16] ckpts=3 seq=5 prompt=16395 ttft=4.368s wall=4.368s
+X STRESS [pp16] ckpts=1 seq=6 prompt=16393 ttft=4.344s wall=4.344s
+X STRESS [pp16] ckpts=3 seq=7 prompt=16394 ttft=4.328s wall=4.328s
+X STRESS [pp16] ckpts=1 seq=8 prompt=16393 ttft=4.299s wall=4.299s
+X STRESS [pp16] ckpts=3 seq=9 prompt=16394 ttft=4.360s wall=4.360s
+X STRESS [pp16] ckpts=1 seq=10 prompt=16396 ttft=4.246s wall=4.246s
+X STRESS [pp16] ckpts=3 seq=11 prompt=16396 ttft=4.309s wall=4.309s
+X STRESS [pp16] ckpts=1 seq=12 prompt=16396 ttft=4.361s wall=4.361s
+X STRESS [pp16] ckpts=3 seq=13 prompt=16391 ttft=4.183s wall=4.184s
+X STRESS [pp16] ckpts=1 seq=14 prompt=16394 ttft=4.279s wall=4.279s
+X STRESS [pp16] ckpts=3 seq=15 prompt=16395 ttft=4.311s wall=4.311s
+X STRESS [pp16] ckpts=1 seq=16 prompt=16395 ttft=4.310s wall=4.310s
+X STRESS [pp16] SUMMARY ctx=16384 rounds=8 ckpts3_p50=4.3410s ckpts1_p50=4.3007s ratio=1.0094 <=1.03 PASS
+X STRESS2 start tag=X fjudge_kb=8241807 target_kb=9290383 step_mib=256 avail0_kb=10809200 pid=509948 mode=real marker=/var/lib/vstra/r15/results/r15f1/X-stress.flag units=llama-embed.service,llama-rerank.service
+X STRESS2 llama pre embed=1226 rerank=1227 pre_ok=1
+X STRESS2 hold t=1796480988 avail_kb=9214864 held_mib=1536 low=0（占用完成，保持 60.0s）
+X STRESS2 hold t=1796480993 avail_kb=9213284 held_mib=1536 low=0
+X STRESS2 hold t=1796480998 avail_kb=9212620 held_mib=1536 low=0
+X STRESS2 hold t=1796481003 avail_kb=9208128 held_mib=1536 low=0
+X STRESS2 hold t=1796481008 avail_kb=9209796 held_mib=1536 low=0
+X STRESS2 hold t=1796481013 avail_kb=9212740 held_mib=1536 low=0
+X STRESS2 hold t=1796481018 avail_kb=9211484 held_mib=1536 low=0
+X STRESS2 hold t=1796481023 avail_kb=9214668 held_mib=1536 low=0
+X STRESS2 hold t=1796481028 avail_kb=9221000 held_mib=1536 low=0
+X STRESS2 hold t=1796481033 avail_kb=9224144 held_mib=1536 low=0
+X STRESS2 hold t=1796481038 avail_kb=9222220 held_mib=1536 low=0
+X STRESS2 hold t=1796481043 avail_kb=9223176 held_mib=1536 low=0
+X STRESS2 hold t=1796481048 avail_kb=9223608 held_mib=1536 low=0
+X STRESS2 end tag=X held_peak_mib=1536 avail_after_kb=10535592 rise_kb=-273608 released=1 marker_exists=0 dur=61.2 avail_min_kb=9208128 avail_max_kb=9224884 llama_units=llama-embed.service,llama-rerank.service llama_pre_embed=1226 llama_pre_rerank=1227 llama_post_embed=1226 llama_post_rerank=1227 llama_pre_ok=1 llama_unchanged=1 llama_alive=1 llama_reason=ok oom_dmesg=na oom_journal=9 vmstat_oom_kill_delta=0 why=normal
+X STRESS2 WAIT rc=0 marker_exists=0 memavail_kb=10811628
+X STRESS2 HEALTH http=200
+X STRESS2 SHORTREQ ok=1
+X (EngineCore pid=69) [vstra] VSTRA GUARD level G0→G1 why=node0 3.11<60%margin
+X (EngineCore pid=69) [vstra] VSTRA GUARD compute-node ple_fadvise files=3 cached 12.76→12.77 GiB why=node0 3.11<60%margin
+X (EngineCore pid=69) [vstra] VSTRA GUARD G1 c3_freeze host 停收新预写回 why=avail 8.79<8.86,node0 2.40<60%margin
+X (EngineCore pid=69) [r8] C3 释放显存 sid=18 副本=已完成 等待=0.0ms（35 块；名额平衡；主机 pinned 4.40/5.50 GiB pageable 0.00/0.00 GiB 槽 120/120 峰值 4.75 GiB）
+X (EngineCore pid=69) [vstra] VSTRA GUARD level G1→G0 why=-
+[00:31:01] --- X 识图冒烟（4 题；/var/lib/vstra/r15/rel/vis/vis_eval.py）
+X VIS Q id=D3 ans=3 out='3' ok=1
+X VIS Q id=D5 ans=5 out='5' ok=1
+X VIS Q id=D7 ans=7 out='7' ok=1
+X VIS Q id=D9 ans=9 out='9' ok=1
+X VIS QSUM ok=4/4
+[00:31:14] --- X c3bypass（32K A 停车 → 带图 ×2 → A 续写；复用 v_group.sh）
+[00:31:14] --- V c3bypass（32K A 停车 → 带图 ×2 → A 续写）
+V C3BYPASS park ok=1 park_line=1 hit_line=0（A 段停车）
+V C3BYPASS img i=1 req=chatcmpl-b09ae98c534e5c2a-8f71b02b mmbypass=1 park=0 hit=0 ok=1
+V C3BYPASS img i=2 req=chatcmpl-b1cf2a8b07e1db1d-ba22d929 mmbypass=1 park=0 hit=0 ok=1
+V C3BYPASS cont hit=缺 n=0 ok=0
+V C3BYPASS SUM ok=3/4
+X MEMAVAIL_SEG in=1796480317 out=1796481112
+X MEMAVAIL_MIN kb=9208712 n=397
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8ca49c45b3bc1df7-0-91d62e7a q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-846baebf3580036d-0-9577257f q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-97bc3ba863f11ebb-0-9feb5762 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b6319e901bf15a60-0-a0dbb65f q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-bd5a45cfc2328603-0-80bcc635 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b2b5905bf825b63f-0-ad63555f q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b301fba71f135f48-0-b60c3e96 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=chatcmpl-8da84069e332da8c-b6d6cc11 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b76192e0be4447c3-0-9ede4634 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b3eabd43977251a9-0-8a763d71 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-81d0df94169e1d01-0-8bef768d q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-84da989638fe9f0b-0-a7252bee q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a7b94a71ba811d97-0-965b714c q_start=0 ckpt_ms=6.5 ckpt_n=15 offload_ms=51.6 offload_n=35 offload_mb=1245.9 anchor_n=10 anchor_mb=238.5 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a7cb8868905c1416-0-a34f1054 q_start=0 ckpt_ms=5.1 ckpt_n=15 offload_ms=54.9 offload_n=35 offload_mb=1245.9 anchor_n=10 anchor_mb=238.5 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a90962caa2bbcbd0-0-82bb893d q_start=0 ckpt_ms=6.8 ckpt_n=15 offload_ms=70.2 offload_n=35 offload_mb=1245.9 anchor_n=10 anchor_mb=238.5 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8c4dba0db60211d0-0-86cd58d1 q_start=0 ckpt_ms=2.9 ckpt_n=5 offload_ms=54.7 offload_n=25 offload_mb=1007.4 anchor_n=0 anchor_mb=0.0 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a40fae5974c31f95-0-985dcdd6 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8a398d7bc6c2ff84-0-8ef2b755 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-9f83f7b4dff51f6f-0-9366679d q_start=0 ckpt_ms=3.0 ckpt_n=5 offload_ms=33.2 offload_n=25 offload_mb=1007.4 anchor_n=0 anchor_mb=0.0 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b8395b405db782f3-0-bc462f17 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b04b77b65926ed87-0-87c56adf q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-af8e5153f3a7b076-0-aad2b1ae q_start=0 ckpt_ms=2.8 ckpt_n=5 offload_ms=42.1 offload_n=25 offload_mb=1007.4 anchor_n=0 anchor_mb=0.0 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8ce076de42314ab4-0-b2bdf3cf q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a3cbecb2635876c4-0-bc1f7aa3 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-82ec0e44275b8af1-0-bae84441 q_start=0 ckpt_ms=3.0 ckpt_n=5 offload_ms=35.9 offload_n=25 offload_mb=1007.4 anchor_n=0 anchor_mb=0.0 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a30974d206157719-0-842eba66 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b7a9ba61a49f94cb-0-bd8e60e3 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8881684180bb8892-0-a21c67ac q_start=0 ckpt_ms=2.9 ckpt_n=5 offload_ms=42.9 offload_n=25 offload_mb=1007.4 anchor_n=0 anchor_mb=0.0 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-bc5c0addf89a021d-0-bc472817 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-ae2d28337525bc29-0-a702ea87 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-bffe282f48c58d64-0-9500c857 q_start=0 ckpt_ms=1.9 ckpt_n=5 offload_ms=43.4 offload_n=25 offload_mb=1007.4 anchor_n=0 anchor_mb=0.0 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-83333405d303113d-0-86acda7c q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b367df9aa24c0ea2-0-b9291e0a q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-add874fcff9bb1e5-0-b61983a9 q_start=0 ckpt_ms=4.5 ckpt_n=10 offload_ms=51.7 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-80e10a99523006a8-0-9a29aa3e q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a359996922c29237-0-936f4396 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b747d417512c630c-0-8c96c063 q_start=0 ckpt_ms=3.9 ckpt_n=10 offload_ms=37.8 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8a18a17e835259cd-0-b82767c6 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-86a03a119e75d0b1-0-a3bf83f1 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b3d49f5e52c95488-0-9fe17637 q_start=0 ckpt_ms=4.5 ckpt_n=10 offload_ms=37.9 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-9dd0f4923c36fa5b-0-ac3d45e7 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-9db4c7b77c6e9212-0-8bb9a1fc q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b3440a6127dd69af-0-b0c129f2 q_start=0 ckpt_ms=3.5 ckpt_n=10 offload_ms=39.4 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-bf5dd542463d6d1f-0-b551423a q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-bd9b7a2a574cf5ed-0-91a89113 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-87a51e6235901530-0-a1d62795 q_start=0 ckpt_ms=4.7 ckpt_n=10 offload_ms=39.4 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-94c475454b9412df-0-90504d66 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-9c9998738c134ab0-0-91b1b1f7 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a36de6733f74fe60-0-8f12ff25 q_start=0 ckpt_ms=3.9 ckpt_n=10 offload_ms=37.1 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-935f42c3920d1ca4-0-9c61c623 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a9153094163781c9-0-bde685cc q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8aedc2cd2072447f-0-bf264036 q_start=0 ckpt_ms=3.6 ckpt_n=10 offload_ms=61.2 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a631e4ffcd5a0466-0-8c748dc7 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-949b7cd68431906f-0-8b90d225 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-819547c2d89fdc35-0-a5a1b062 q_start=0 ckpt_ms=3.3 ckpt_n=10 offload_ms=41.0 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8325a179d749694c-0-b70c6c72 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a375d1aca80ed061-0-a71e787b q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a2ffb859dbb99f7e-0-86615505 q_start=0 ckpt_ms=3.4 ckpt_n=10 offload_ms=62.0 offload_n=30 offload_mb=1126.7 anchor_n=5 anchor_mb=119.3 q_end=1 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8879fe7f9fc3d054-0-ac8174a4 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-ae01b3733418b6dd-0-982917fb q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b92e1e26bd11c93b-0-ad80ac66 q_start=0 ckpt_ms=1.9 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-97e8c8c3b8b49f61-0-9fdcfaf5 q_start=0 ckpt_ms=2.1 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a1a7ac30dbcd9c35-0-997a51f1 q_start=0 ckpt_ms=1.7 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8ac6392da22990cc-0-bab7eaf9 q_start=0 ckpt_ms=2.2 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-91ffef8246b42219-0-877d1715 q_start=0 ckpt_ms=1.7 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a1114829fca3416b-0-96fb5e97 q_start=0 ckpt_ms=2.1 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-83ac02d5fadb17bb-0-96c748b5 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8f705f3b475928ae-0-b68fbdb4 q_start=0 ckpt_ms=2.2 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-a8e78c6224df3bb7-0-81eeb97c q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8a78fff82c7acd05-0-a9c696ad q_start=0 ckpt_ms=3.6 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-96ab25658bc36d20-0-ae5b01b2 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-91600c25fee2510b-0-89eb7f67 q_start=0 ckpt_ms=3.5 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-91c3424a60815f2d-0-94cc0405 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8423c879beceae6d-0-ac3a3496 q_start=0 ckpt_ms=2.3 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-93954c769b56b052-0-8e17cc42 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-aa5dcebe03e2d3f6-0-a26e547f q_start=0 ckpt_ms=2.0 ckpt_n=5 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8c2078a9eb8daeb7-0-bb71b3f7 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-b611e0d7b199dd1b-0-ae6a7c34 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X TIMING (EngineCore pid=69) [r8] R8TIMING req=cmpl-8587f67727140a85-0-8b02d6a1 q_start=0 ckpt_ms=0.0 ckpt_n=0 offload_ms=0.0 offload_n=0 offload_mb=0.0 anchor_n=0 anchor_mb=0.0 q_end=0 slab_miss=0 slab_miss_mb=0.000
+X CSWAP boot_peak_kb=0 end_peak_kb=0 path=/sys/fs/cgroup/system.slice/docker-f69dbbf5fab581fe1596ed9615125719427697a1c19e2c580d73d179535c32e9.scope
+X ERR total=0
+X VERIFY ok=0 bad=0
+X VSTRA lines=130 guard=5 measure=1
+[00:32:00] === done
+R14SWAP2 X boot_in=0 boot_out=0 meas_in=1 meas_out=0 evicted_ms=0 VERDICT PASS
+R14SWAP2X X pgsteal_direct=0 pgmigrate_success=535 eng_vmswap_kb=0 nkfd=2 boot_s=394 meas_s=795
+R14SWAP3 X C3BYPASS in=0 out=0 VERDICT PASS
+R14SWAP3 X C3MULTI in=0 out=0 VERDICT PASS
+R14SWAP3 X FIRST32 in=0 out=0 VERDICT PASS
+R14SWAP3 X OOMCONC2 in=0 out=0 VERDICT PASS
+R14SWAP3 X STRESS2 in=1 out=0 VERDICT PASS
+R14SWAP3 X VISSMOKE in=0 out=0 VERDICT PASS
+R14SWAP2 X boot_in=0 boot_out=0 meas_in=1 meas_out=0 evicted_ms=0 VERDICT PASS
+R14SWAP2X X pgsteal_direct=0 pgmigrate_success=535 eng_vmswap_kb=0 nkfd=2 boot_s=394 meas_s=795
+R14SWAP3 X C3BYPASS in=0 out=0 VERDICT PASS
+R14SWAP3 X C3MULTI in=0 out=0 VERDICT PASS
+R14SWAP3 X FIRST32 in=0 out=0 VERDICT PASS
+R14SWAP3 X OOMCONC2 in=0 out=0 VERDICT PASS
+R14SWAP3 X STRESS2 in=1 out=0 VERDICT PASS
+R14SWAP3 X VISSMOKE in=0 out=0 VERDICT PASS
+R15F ITEM X.deploydiff PASS PASS 差异=仅白名单（端口/容器名/restart/served-model-name）
+R15F ITEM X.boot PASS 386s health=200（要 health=200、≤560 s；§7.1）
+R15F ITEM X.env PASS ENVCHECK=PASS GUARD=1 FEATURES=c3,vision MULTI=1 HOST_PIN=unset MIXCAP=1 FRESH=1 FDLOG=1
+R15F ITEM X.vstra PASS VSTRA 核对=PASS
+R15F ITEM X.abort PASS 无 ABORT
+R15F ITEM X.vstra_bang PASS !!! VSTRA (OV|ALLOC|REFUSE)=0
+R15F ITEM X.errors PASS ERR total=0
+R15F ITEM X.swap PASS 容器 swap boot=0 end=0 KB；全局 meas_out=0 MiB（≤64）
+R15F ITEM X.ppl PASS zh=9.2178 en=7.7545 code=1.6545（判据常数 9.2178/7.7545/1.6545）
+R15F ITEM X.c3geom PASS match=1 kv_page=46565376 state_page=25010060 groups=6；state_sum=125050304（WE_VIS=1 要 125050304）
+R15F ITEM X.c3multi PASS GATE-C3multi ['PASS']（1 条；窗 9 口径、轮数缩短）
+R15F ITEM X.fc32 INFO FIRSTCOST32K 计数 3 次，中位=8.7300s（只记录；供 32K 首字门槛）
+R15F ITEM X.mixcap_start PASS 启动行 有（cap=4096，要 4096）
+R15F ITEM X.mixcap_rows PASS mixcap 行=20；total>4096 的 无；非 0 块<65 的 无
+R15F ITEM X.mixcap_sum FAIL 汇总行=9（oomconc2 轮=9）；max_rows>4096 的 [(4100, 4, 0), (4100, 4, 0), (4100, 4, 0)]
+R15F ITEM X.mixcap_nosplit FAIL 覆盖层“这一步不分段（num_reqs，N 行）”共 2 条；N>4096 的 [4100, 4100]
+R15F ITEM X.mixcap_capped PASS capped>0 的轮=9（要 ≥3）；逐轮 4096/8/0,4096/8/0,4096/8/0,4100/4/0,4100/4/0,4100/4/0,4096/23/8,4096/14/4,4096/14/4
+R15F ITEM X.oomconc2 PASS 轮=9（a/b/c 各 3）；缺轮=无；问题=无；OOM/Traceback=0；5xx=0；32K 首字 ≤3.0×FIRSTCOST32K 中位=是（中位 8.7300s）
+R15F ITEM X.oomconc2_ttft INFO 逐轮 32K 首字 ÷ FIRSTCOST32K 中位=a1=2.77× a2=2.75× a3=2.76× b1=1.85× b2=1.84× b3=1.85×（只记录；硬判 ≤3×）
+R15F ITEM X.mixcap_valid PASS 有效轮=6/9（overlap=1 且 cold=1；<6 → INVALID）
+R15F ITEM X.oomconc2_sum INFO SUM [s1] OOMCONC2 SUM rounds=9 ok=9 overlap=9 cold=6 http5xx=0 stream_tokens_min=2000 long_ttft_med=24.0012
+R15F ITEM X.mixcap FAIL mixcap 子项 FAIL：X.mixcap_sum、X.mixcap_nosplit（有效轮=6；有效轮够但没限行 = FAIL）
+R15F ITEM X.stress_precheck PASS 预检/启动行 有
+R15F ITEM X.stress FAIL F_judge=8241807 kB target=9290383 peak=1536 MiB；released=1 marker=0；OOM(dmesg=na journal=9 vmstatΔ=0)；!!! 共 0；G1/G2=1
+R15F ITEM X.stress_llama PASS llama MainPID 不变=1 且存活=1（units=llama-embed.service,llama-rerank.service；pre embed=1226 rerank=1227；post embed=1226 rerank=1227）
+R15F ITEM X.stress_release PASS released=1 marker=0；MemAvailable 10809200→10535592 kB（rise=-273608，要 ≥施压前−0.5 GiB）
+R15F ITEM X.stress_oom FAIL 内核 OOM：dmesg=na journal=9 vmstat oom_kill Δ=0（0 才过；na=无权限）
+R15F ITEM X.stress_health PASS 施压后 health=200；短请求 ok=1；STRESS2 WAIT rc=0
+R15F ITEM X.stress_pp16 INFO 施压期间 pp16 首字 8 对：SUMMARY 4.3410（只记录）
+R15F ITEM X.vis_vision_mode PASS 计划 VSTRA ITEM vision mode=主机塔 give=1.84 node=node1:1.84；pinned=856 MiB；统一分配器 vision 块=是；!!! VSTRA VIS=无
+R15F ITEM X.vis_img PASS 看图 4/4（4 题）；QERR=0
+R15F ITEM X.vis_c3bypass FAIL SUM=3/4；img 行=2；park=1；续写命中=缺
+R15F ITEM X.loadtime INFO 装载=223.564520 s（只记录）
+R15F VERDICT FAIL fails=3：X.mixcap、X.stress、X.stress_oom
+[00:32:00] === judged
