@@ -25,7 +25,7 @@
 | 识图 | **12/12** | — | 视觉塔放主机，含图步走 `inputs_embeds` |
 | 质量 | **GSM8K 295/300** | 294/300 | PPL 精确，没有退化 |
 
-同卡上的 Strata 单流更快，但 4 路合计只有约 72、预填充约 1,950；这就是本项目的取舍。完整条件与原始证据见 [docs/RESULTS.md](docs/RESULTS.md)。
+Strata 自己的调优记录：**单流稳定 95–99 tok/s（峰值 108）、4 路合计 72.3、预填充 1,900–2,100**（16–64K，[记录](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)）。本项目的取舍是单流换 4 路合计与预填充。完整条件与原始证据见 [docs/RESULTS.md](docs/RESULTS.md)。
 
 ## 这是什么
 
@@ -67,7 +67,7 @@
 公共底座镜像和公共权重是分开下载的，见 [weights.md](weights.md)。
 
 ```bash
-git clone https://github.com/halonc/vStra820RR
+git clone https://github.com/halonc/AMD-R9700-vStra820RR
 cd vStra820RR
 cp .env.example .env          # 填 MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
 docker compose up
@@ -92,7 +92,7 @@ python3 bench/bench_api.py --base http://127.0.0.1:8080 --n 128 --conc 1,4
 ## 反馈
 
 跑出问题、或者数字和这里对不上，请直接开 issue：
-**https://github.com/halonc/vStra820RR/issues**
+**https://github.com/halonc/AMD-R9700-vStra820RR/issues**
 
 请附：显卡与 ROCm 版本、主机内存/NUMA 布局、compose 版本、`VSTRA PLAN` 行、`docker logs | grep VSTRA | tail -50`、以及你预期和实测的差异。这些足够区分“计划问题”和“内核问题”。本仓库是工程记录，不是有 SLA 的产品：issue 会看，但不承诺响应时间。
 
