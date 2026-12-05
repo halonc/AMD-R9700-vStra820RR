@@ -4,116 +4,142 @@
 
 [中文](README.zh.md) | English
 
-This is not a general-purpose inference framework. It is the record of one engineering
-project: making **Qwen3.8-Flash-Next** (176B MoE, 3-bit W3A8, 204,800-token context) run
-**well and continuously** on **one 32 GB AMD Radeon AI PRO R9700** (RDNA4, gfx1201), on top
-of Paiton's vLLM plugin, with Strata's expert-tiering and conversation-parking ideas.
+## The result
 
-Everything here was measured on that one card. Every number has a window log and a raw
-JSON behind it. The knobs that did **not** work are listed in
-[docs/DEAD-ENDS.md](docs/DEAD-ENDS.md) so you do not have to burn a night on them.
+The work on this card, reduced to two pictures. **This is the core of the project.**
 
-## What it does
+![Decode throughput: single stream and 4-way aggregate, old vLLM stack vs Strata vs vStra820RR](assets/perf-decode.png)
 
-| | |
-|---|---|
-| Model | Qwen3.8-Flash-Next, 3-bit experts (W3A8), 48 layers, 512 experts top-10 |
-| Card | 1 × AMD Radeon AI PRO R9700, 32 GB, ROCm 10 |
-| Context | 204,800 tokens (`--max-model-len 204800`) |
-| KV cache | 6.17 GB in VRAM, plus NVMe-backed conversation parking |
-| Decode | ≈55–63 tok/s single stream (128-token request, TTFT included); ≈33.5 ms per 4-token MTP step |
-| Concurrency | 4 streams ≈114 tok/s aggregate (up to ≈131 with the FD path), 8 streams ≈127 |
-| Prefill | ≈3,810–3,850 tok/s at 16K; ≈2,450 at 8K |
-| Long context | 200K prompt: TTFT ≈55–56 s, completed twice in a row |
-| Vision | Images work: 12/12 on the smoke image set, vision tower on the host |
-| Quality | GSM8K-300 295/300 (98.3%), PPL 9.2178 / 7.7545 / 1.6545 (zh/en/code) |
+![Prefill throughput at 16K: old vLLM stack vs Strata vs vStra820RR](assets/perf-prefill.png)
 
-The single-stream number includes the first-token cost; the decode-only step rate is
-higher. Both are reported because they answer different questions.
+| Metric | This stack | Before | Why it moved |
+|---|---:|---:|---|
+| Single stream, 128-token request | **55–63 tok/s** | 27–29 | the cold-expert path moved from PCIe to the CPU |
+| 4-way aggregate | **114–131 tok/s** | 42–46 | 4-way union of hot experts now fits; FD cuts the first token |
+| 8-way aggregate | **127 tok/s** | — | batch grows, graph path ends at 4 |
+| Prefill, 16K | **3,810–3,850 tok/s** | 265 | the per-chunk cold-expert PCIe pass is gone |
+| Prefill, 8K | **2,450 tok/s** | — | still pays one cold pass per chunk |
+| 200K prompt | **55–56 s** TTFT | — | parking keeps the KV, not the prefill |
+| Vision | **12/12** | — | tower on the host, image steps on `inputs_embeds` |
+| Quality | **GSM8K 295/300** | 294/300 | PPL exact, no regression |
+
+Strata on the same card is faster on a single stream (116–122 tok/s) and slower with
+four users (72–79 aggregate); that is the trade this project makes. The full
+conditions and the raw evidence are in [docs/RESULTS.md](docs/RESULTS.md).
+
+## What it is
+
+One engineering record: making **Qwen3.8-Flash-Next** (176B MoE, 3-bit W3A8,
+204,800-token context) run **well and continuously** on **one 32 GB AMD Radeon AI
+PRO R9700** (RDNA4, gfx1201). The shell is vLLM 0.29, the compute is Paiton's
+plugin, and the memory strategy is Strata's: hot experts in VRAM, cold experts on
+the CPU, per-request residency, conversation KV parked in host memory and spilled
+to NVMe.
+
+## The ceiling is this box, not the code
+
+Everything was measured on one machine with three limits. **If your machine is
+better, expect faster numbers; the ones above are this box's honest band.**
+
+- **PCIe 3.0 x16, 13.8 GB/s measured.** The cold-expert path is bandwidth-bound:
+  every cold expert is 1.92 MB and every step that misses the hot set pays the
+  link. A Gen4 board (~26 GB/s) or Gen5 (~52 GB/s) removes roughly half or three
+  quarters of that cost; the tiering code asks the host how fast the link is and
+  sizes the hot set accordingly.
+- **64 GB DDR4, split 40 + 24 GiB across two NUMA nodes.** That is the floor: the
+  PLE table alone is 49 GiB, so the page cache and the cold pool compete for the
+  same RAM. 128 GB lets the whole table stay cached and makes the NVMe tier
+  mostly idle.
+- **32 GB VRAM.** About 10 GiB of hot experts live next to a 204.8K KV cache
+  (6.17 GB). More VRAM means a larger hot set and fewer cold reads; the budget
+  planner already scales the split with what it finds.
+
+The measured link, the NUMA layout and the memory arithmetic are in
+[docs/HARDWARE.md](docs/HARDWARE.md).
 
 ## How it is built
 
-Three layers, each from a different project, joined at two seams:
+Three layers, two seams:
 
-1. **vLLM 0.29 is the shell.** Scheduling, continuous batching, KV blocks, the OpenAI API,
-   CUDA-graph capture. We do not reimplement any of it.
-2. **Paiton's kernels are the compute.** The plugin image
-   (`ghcr.io/eliovp/paiton-vllm-plugin`, public) provides the fused MoE, GDN, QSA, PLE and
-   MTP paths for this exact model on RDNA4.
-3. **Strata's tiering is the memory strategy.** Experts are split hot/cold: a static hot
-   set in VRAM, cold experts computed by the CPU and streamed, and the per-request hot set
-   adapted after prefill. Conversation KV is parked in host pinned memory and spilled to
-   NVMe, so a 32K conversation resumes in about a second instead of re-prefilling for 9–11 s.
+1. **vLLM 0.29 is the shell.** Scheduling, continuous batching, KV blocks, OpenAI
+   API, CUDA graphs. Nothing is reimplemented.
+2. **Paiton's kernels are the compute.** The public plugin image provides the fused
+   MoE, GDN, QSA, PLE and MTP paths for this model on RDNA4.
+3. **Strata's tiering is the memory strategy.** The expert module is replaced at
+   the plugin seam (`fnx_experts.py`); session parking is a scheduler patch
+   (`r8_park.py`); a planner (`vstra_plan.py`) computes one memory plan before vLLM
+   starts and a guard (`vstra_guard.py`) watches it at runtime.
 
-The two seams are:
-
-- `overlay/rel/vis_ov2b_fd/fnx_experts.py` — replaces the plugin's expert module; owns the
-  hot/cold split, the CPU cold path, the prefill staging and the per-request residency.
-- `overlay/rel/r8/` + `overlay/rel/vstra_*.py` — session parking (`r8_park.py`), the
-  checkpoint policy, the memory-budget planner (`vstra_plan.py`), the runtime guard
-  (`vstra_guard.py`) and the small middlewares (32K limit, vision guard).
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Reproduce it
 
-Prerequisites:
-
-- One R9700 (32 GB) with ROCm 10; /dev/kfd and /dev/dri.
-- The base image (public, pinned by digest in `compose.yaml`): 39.5 GB.
-- The weights (public, not included here): see [weights.md](weights.md).
-  44 GiB of experts + a ~49 GiB PLE table; ~64 GB system RAM recommended.
-
-Then:
+Prerequisites: one R9700 (32 GB) with ROCm 10, the public base image (pinned by
+digest), and the public weights — 108 GiB download, ~64 GB RAM, NVMe recommended
+for the PLE table. See [weights.md](weights.md).
 
 ```bash
 git clone https://github.com/halonc/vStra820RR
 cd vStra820RR
-cp env/v-fd1.env.example env/v-fd1.env   # set MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
+cp .env.example .env          # set MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
 docker compose up
 ```
 
-The compose file mounts the 4 MB overlay on top of the public image; no image build is
-required. The entrypoint runs `vstra_plan.py`, which probes the host (NUMA nodes, free
-memory, CPU set), writes one plan file, and only then starts vLLM. If the host does not
-match the plan (wrong GPU, too little free VRAM, unsupported memory topology), the
-container refuses to start instead of silently degrading.
-
-Verify with:
+No image build: the compose mounts the 4 MB overlay on the public image, and the
+entrypoint runs the planner before vLLM. The first start takes 6–8 minutes
+(weights, expert repack, graph capture). Then:
 
 ```bash
 python3 bench/bench_api.py --base http://127.0.0.1:8080 --n 128 --conc 1,4
 ```
 
-Expected: `c1 ≈55–63`, `c4 ≈110–130` aggregate, and a "Paris" answer on the probe.
+Expected: `c1 ≈55–63`, `c4 ≈110–130` aggregate, "Paris" on the probe.
 
-## What is in the repo
+## Roadmap
 
-```
-overlay/rel/      the 4 MB runtime delta (expert module, r8 parking, planner, guard, vision)
-runtime/          Paiton launcher + our small libs (libgcpu, libr4, libtsmark, PLE gather)
-config/           the exact docker command and compose config used for the numbers
-env/              environment matrix (V-fd1 = FD + vision + C3 + mixcap + GUARD=1)
-bench/            scripts and raw result files
-docs/             architecture, methodology, results, dead ends, operations
-weights.md        how to obtain the model and the 3-bit export
-```
+- **More concurrent TG.** 4-way aggregate 114 → **150** (target), then 5–8 streams
+  without leaving the captured graph. The levers are the mixed-batch FD path,
+  per-request residency sized for the union of four requests, and a colder start
+  for short requests. This is the next performance milestone, not a rewrite.
+- **Qwen4-Flash.** Qwen3.8-Flash-Next is the open preview of the Qwen4
+  architecture, so Qwen4-Flash is the same family (`qwen4_exp` / `qwen4_moe`).
+  The port is re-parameterisation: re-quantise to 3-bit, rebuild the expert kernel
+  with the new geometry (top-k / expert count / row blocks / K groups), rebuild the
+  PLE/Engram layout, recalibrate the budget planner. If it stays a 125B/6B-class
+  model, expect the same class of numbers (60–70 TG, 4–5K PP) with a mostly
+  unchanged stack.
+- **Operations.** Prometheus/Grafana from the existing `/metrics` and the `VSTRA`
+  log lines, guard actions enabled beyond log mode, and a thin derived image for
+  one-command deployment.
+
+More detail: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Feedback
+
+If you run it and something breaks or measures differently, please open an issue:
+**https://github.com/halonc/vStra820RR/issues**
+
+Include the GPU and ROCm version, the host RAM/NUMA layout, the compose tag, the
+`VSTRA PLAN` line, `docker logs | grep VSTRA | tail -50`, and what you expected vs
+what you measured. That is enough to tell a plan problem from a kernel problem.
+This repository is an engineering record, not a supported product: issues are read,
+but there is no SLA.
 
 ## Honest limits
 
-- **One model, one card.** The kernels and overlays are specific to Qwen3.8-Flash-Next on
-  R9700. A different model needs new kernel constants and a new expert geometry; a
-  different GPU is not supported.
-- **The GPU is the test rig too.** Every experiment needs a window that stops the
-  service, so validation is slow and noisy; the numbers above are medians over multiple
-  windows, not a single run.
+- **One model, one card.** The kernels and overlays are specific to
+  Qwen3.8-Flash-Next on R9700; a different model needs new kernel constants and a
+  new expert geometry.
+- **The GPU is the test rig too.** Every experiment stops the service; the numbers
+  are medians over windows, not a single run.
 - **Some paths are still fragile.** The guard, the parking freeze/unfreeze and the
-  mixed-batch first-token path each had a defect found in production; fixes are in this
-  tree, but they are the kind of code that needs a soak before you trust it.
-- **Licensing is mixed.** Our code is MIT; the runtime depends on Apache-2.0 (Paiton,
-  vLLM), BSD/MIT (PyTorch, Triton, ROCm) and the Qwen Community License for the weights.
-  See [NOTICE.md](NOTICE.md).
+  mixed-batch first-token path each had a defect found in production; fixes are in
+  this tree, but soak them before trusting them.
+- **Dead ends are documented.** Read [docs/DEAD-ENDS.md](docs/DEAD-ENDS.md) before
+  trying a flag: MTP k=4, bigger static tiers, 8K chunks and several others were
+  measured and rejected.
 
 ## License
 
-MIT for the original material in this repository — see [LICENSE](LICENSE) and
-[NOTICE.md](NOTICE.md). Model weights are **not** included and remain under the
-Qwen Community License 1.0.
+MIT for the original material — [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+Model weights are **not** included and remain under the Qwen Community License 1.0.
