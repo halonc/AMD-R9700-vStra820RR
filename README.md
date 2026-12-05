@@ -23,9 +23,11 @@ The work on this card, reduced to two pictures. **This is the core of the projec
 | Vision | **12/12** | — | tower on the host, image steps on `inputs_embeds` |
 | Quality | **GSM8K 295/300** | 294/300 | PPL exact, no regression |
 
-Strata on the same card is faster on a single stream and slower with four users
-(≈72 aggregate) and at prefill (≈1,950); that is the trade this project makes. The
-full conditions and the raw evidence are in [docs/RESULTS.md](docs/RESULTS.md).
+Strata's own tuning record reports **95–99 tok/s single-stream steady (peak 108),
+72.3 at 4-way, and 1,900–2,100 prefill** at 16–64K
+([record](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)). This
+project trades single-stream speed for 4-way aggregate and prefill. Full conditions
+and raw evidence: [docs/RESULTS.md](docs/RESULTS.md).
 
 ## What it is
 
@@ -89,7 +91,7 @@ The public base image and the public weights are separate downloads; see
 [weights.md](weights.md).
 
 ```bash
-git clone https://github.com/halonc/vStra820RR
+git clone https://github.com/halonc/AMD-R9700-vStra820RR
 cd vStra820RR
 cp .env.example .env          # set MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
 docker compose up
@@ -127,7 +129,7 @@ More detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 ## Feedback
 
 If you run it and something breaks or measures differently, please open an issue:
-**https://github.com/halonc/vStra820RR/issues**
+**https://github.com/halonc/AMD-R9700-vStra820RR/issues**
 
 Include the GPU and ROCm version, the host RAM/NUMA layout, the compose tag, the
 `VSTRA PLAN` line, `docker logs | grep VSTRA | tail -50`, and what you expected vs
