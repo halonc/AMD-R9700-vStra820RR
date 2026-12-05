@@ -68,7 +68,7 @@ Strata 自己的调优记录：**单流稳定 95–99 tok/s（峰值 108）、4 
 
 ```bash
 git clone https://github.com/halonc/AMD-R9700-vStra820RR
-cd vStra820RR
+cd AMD-R9700-vStra820RR
 cp .env.example .env          # 填 MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
 docker compose up
 ```
