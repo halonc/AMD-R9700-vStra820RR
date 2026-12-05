@@ -6,26 +6,34 @@
 
 [English](README.md) | 中文
 
+## 为什么做这个
+
+Agent 负载是 prefill 重的。Agent 每一轮都要把历史重新发一遍，同一段长前缀被反复处理，而回答很短：提示词 token 远多于生成 token，提示词出现的频率也高得多。用户感受到的等待是 prefill，不是 decode。
+
+但 agent 同时会开好几路——一个聊天、一个写代码的循环、一个后台任务——所以这台机器还得保留一定的并发，不能塌成单流。
+
+这就是这个项目的出发点：**把 prefill 做快，同时不丢并发。** 下面的结果说明做到了：prefill 是 vLLM 0.29 的 14 倍，4 路合计约 2.8 倍；单流解码比 Strata 低——这个取舍正好匹配负载。
+
 ## 结果
 
-同一张卡上的两轮工作，浓缩成两张图。**这是整个项目最核心的部分。**
+一张图，四个栈。**这是整个项目最核心的部分。**
 
-![4 路解码吞吐：vLLM 0.29 vs Strata vs vStra820RR](assets/perf-decode.png)
+![单张 AMD R9700 上的性能：4 路解码与 16K 预填充，vLLM 0.29 / Radiance / Strata / vStra820RR](assets/performance.png)
 
-![16K 预填充：vLLM 0.29 vs Strata vs vStra820RR](assets/perf-prefill.png)
+| 指标 | vStra820RR | Strata | Radiance | vLLM 0.29 |
+|---|---:|---:|---:|---:|
+| 单流（128 token 请求） | 55–63 | 95–99 | 56–63 | 27–29 |
+| 4 路合计 | **114–131** | 72 | 50 | 44 |
+| 8 路合计 | **127** | — | — | — |
+| 预填充 16K | **3,810–3,850** | 1,900–2,100 | 约 1,300 | 265 |
+| 预填充 8K | **2,450** | — | — | — |
+| 200K 提示词首字 | **55–56 s** | 150 s（230K） | — | — |
+| 识图 | **12/12** | 3.8 s/张 | — | — |
+| 质量（GSM8K-300） | **295/300** | — | — | 294/300 |
 
-| 指标 | vStra820RR | vLLM 0.29 | 为什么变了 |
-|---|---:|---:|---|
-| 单流（128 token 请求） | **55–63 tok/s** | 27–29 | 冷专家从 PCIe 搬到 CPU 计算 |
-| 4 路合计 | **114–131 tok/s** | 42–46 | 4 路并集能放进热集；FD 降低首字 |
-| 8 路合计 | **127 tok/s** | — | 批量更大，graph 路径到 4 路为止 |
-| 预填充 16K | **3,810–3,850 tok/s** | 265 | 每块一遍的冷专家 PCIe 开销没了 |
-| 预填充 8K | **2,450 tok/s** | — | 每块仍要付一遍冷专家 |
-| 200K 提示词 | **55–56 s** 首字 | — | 停车保住的是 KV，不是预填充 |
-| 识图 | **12/12** | — | 视觉塔放主机，含图步走 `inputs_embeds` |
-| 质量 | **GSM8K 295/300** | 294/300 | PPL 精确，没有退化 |
+未注明单位均为 tok/s。Radiance 是这台卡上先于 Strata 跑过的栈：4 路合计只有 50，单流却有 56–63，因为每一步都要把专家从 Gen3 链路搬过来。Strata 4 路能到 72，但代价是开 `--batch` 后单流掉 30%（它自己的记录）。vStra820RR 是这里唯一一个 4 路合计超过单流两倍的栈。
 
-Strata 自己的调优记录：**单流稳定 95–99 tok/s（峰值 108）、4 路合计 72.3、预填充 1,900–2,100**（16–64K，[记录](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)）。本项目的取舍是单流换 4 路合计与预填充。完整条件与原始证据见 [docs/RESULTS.md](docs/RESULTS.md)。
+来源与条件见 [docs/RESULTS.md](docs/RESULTS.md)；Strata 记录见 [R9700-Strata-Qwen3.8-Flash-Next-Tuning](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)。
 
 ## 这是什么
 
