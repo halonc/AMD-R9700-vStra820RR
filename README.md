@@ -92,7 +92,7 @@ The public base image and the public weights are separate downloads; see
 
 ```bash
 git clone https://github.com/halonc/AMD-R9700-vStra820RR
-cd vStra820RR
+cd AMD-R9700-vStra820RR
 cp .env.example .env          # set MODEL_DIR / CKPT_DIR / PLE_DIR / CACHE_DIR
 docker compose up
 ```
