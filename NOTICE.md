@@ -5,7 +5,8 @@ repository is released under the MIT License (see `LICENSE`).
 
 ## Upstream code and runtime this repository depends on
 
-- **Paiton vLLM plugin** (`Eliovp-BV/paiton-vllm-plugin`, Apache-2.0) — the
+- **Paiton vLLM plugin** (`Eliovp-BV/paiton-vllm-plugin`, Apache-2.0; full text in
+  `LICENSES/Apache-2.0.txt`) — the
   inference plugin and the container image this project runs on. The image is
   **not vendored here**; `compose.yaml` pulls it by digest from GHCR.
   `runtime/launch-flashnext.py` and `runtime/moe_native_paiton.py` are copies
