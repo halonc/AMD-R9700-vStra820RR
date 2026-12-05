@@ -1,4 +1,4 @@
-# vStra820RR
+# AMD-R9700-vStra820RR
 
 > **A single-R9700-specific LLM serving framework that brings Strata's philosophy into vLLM, using third-party high-performance kernels — production-ready, with more concurrency, and a KV cache heavily optimised for NVMe SSD.**
 
