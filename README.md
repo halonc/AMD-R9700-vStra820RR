@@ -4,30 +4,46 @@
 
 [中文](README.zh.md) | English
 
+## Why this exists
+
+Agent workloads are prefill-heavy. An agent re-sends its history on every turn, so
+the same long prefix is processed again and again while the answer is short: prompt
+tokens dominate output tokens, and prompts arrive far more often than generations.
+The wait users feel is prefill, not decode.
+
+But agents also run several sessions at once — a chat, a coding loop, a background
+job — so the box has to keep some concurrency instead of collapsing to one stream.
+
+That is the point of this project: **make prefill much faster without giving up
+concurrency.** The results below say it worked: prefill 14× the vLLM 0.29 stack and
+4-way aggregate ~2.8×, while single-stream decode is lower than Strata's — a trade
+that matches the workload.
+
 ## The result
 
-The work on this card, reduced to two pictures. **This is the core of the project.**
+One picture, four stacks. **This is the core of the project.**
 
-![4-way decode throughput: vLLM 0.29 vs Strata vs vStra820RR](assets/perf-decode.png)
+![Performance on one AMD R9700: 4-way aggregate decode and 16K prefill, vLLM 0.29 vs Radiance vs Strata vs vStra820RR](assets/performance.png)
 
-![Prefill 16K: vLLM 0.29 vs Strata vs vStra820RR](assets/perf-prefill.png)
+| Metric | vStra820RR | Strata | Radiance | vLLM 0.29 |
+|---|---:|---:|---:|---:|
+| Single stream, 128-token request | 55–63 | 95–99 | 56–63 | 27–29 |
+| 4-way aggregate | **114–131** | 72 | 50 | 44 |
+| 8-way aggregate | **127** | — | — | — |
+| Prefill, 16K | **3,810–3,850** | 1,900–2,100 | ~1,300 | 265 |
+| Prefill, 8K | **2,450** | — | — | — |
+| 200K prompt TTFT | **55–56 s** | 150 s (230K) | — | — |
+| Vision | **12/12** | 3.8 s/image | — | — |
+| Quality (GSM8K-300) | **295/300** | — | — | 294/300 |
 
-| Metric | vStra820RR | vLLM 0.29 | Why it moved |
-|---|---:|---:|---|
-| Single stream, 128-token request | **55–63 tok/s** | 27–29 | the cold-expert path moved from PCIe to the CPU |
-| 4-way aggregate | **114–131 tok/s** | 42–46 | 4-way union of hot experts now fits; FD cuts the first token |
-| 8-way aggregate | **127 tok/s** | — | batch grows, graph path ends at 4 |
-| Prefill, 16K | **3,810–3,850 tok/s** | 265 | the per-chunk cold-expert PCIe pass is gone |
-| Prefill, 8K | **2,450 tok/s** | — | still pays one cold pass per chunk |
-| 200K prompt | **55–56 s** TTFT | — | parking keeps the KV, not the prefill |
-| Vision | **12/12** | — | tower on the host, image steps on `inputs_embeds` |
-| Quality | **GSM8K 295/300** | 294/300 | PPL exact, no regression |
+tok/s unless stated. Radiance is the stack that ran on this card before Strata: its
+4-way aggregate is 50 against 56–63 single, because every step pulls experts over the
+Gen3 link. Strata gets 72 at 4-way but pays for `--batch` with a 30% single-stream
+drop (its own record). vStra820RR is the only stack here whose 4-way aggregate is
+more than double its single-stream number.
 
-Strata's own tuning record reports **95–99 tok/s single-stream steady (peak 108),
-72.3 at 4-way, and 1,900–2,100 prefill** at 16–64K
-([record](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)). This
-project trades single-stream speed for 4-way aggregate and prefill. Full conditions
-and raw evidence: [docs/RESULTS.md](docs/RESULTS.md).
+Sources and conditions: [docs/RESULTS.md](docs/RESULTS.md); Strata's own record:
+[R9700-Strata-Qwen3.8-Flash-Next-Tuning](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning).
 
 ## What it is
 
