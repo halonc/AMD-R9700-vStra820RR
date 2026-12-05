@@ -8,6 +8,8 @@ services:
   vstra:
     image: ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261017-r1@sha256:b801bafd3f4cbc04b99153180514845894f98554f49fccdbfe0d6344b47034d9
     container_name: vstra
+    labels:
+      vstra.version: "${VSTRA_VERSION:-0.8.6}"
     restart: unless-stopped
     network_mode: host
     shm_size: "17179869184"
@@ -39,14 +41,14 @@ services:
           python3 -m vllm.entrypoints.openai.api_server \
           --model /models/view --tokenizer /models/view --dtype bfloat16 \
           --max-model-len 204800 --max-num-seqs 8 --max-num-batched-tokens 16384 \
-          --kv-cache-memory-bytes 6174015488 --no-enable-prefix-caching --language-model-only \
+          --kv-cache-memory-bytes 6174015488 --no-enable-prefix-caching \
           --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_xml \
           --seed 0 --tensor-parallel-size 1 \
           --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}' \
           --compilation-config '{"mode":"VLLM_COMPILE","backend":"eager","cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16],"splitting_ops":["vllm::paiton_fn_moe_fused","vllm::paiton_fn_moe_fin","vllm::paiton_fn_row_native","vllm::qwen4_exp_amd_ple_ngram_embedding","vllm::qwen4_exp_ple_short_conv","vllm::paiton_fn_gdn","vllm::paiton_fn_qsa","vllm::paiton_fn_moe"],"pass_config":{"fuse_norm_quant":false,"fuse_act_quant":false,"fuse_attn_quant":false,"enable_sp":false,"fuse_gemm_comms":false,"fuse_allreduce_rms":false,"fuse_act_padding":false,"fuse_rope_kvcache":false,"fuse_qk_norm_rope_kvcache":false,"enable_qk_norm_rope_fusion":false,"fuse_rope_kvcache_cat_mla":false,"fuse_mla_dual_rms_norm":false},"debug_dump_path":"/cache/r4bfx"}' \
-          --served-model-name 8080-Q3.8-Flash-N-vStra820RR \
+          --served-model-name 8080-Q3.8-Flash-N-vStra820RR Qwen3.8-Flash-Next \
           --host 0.0.0.0 --port 8080 \
-          --mm-encoder-attn-backend triton_attn --limit-mm-per-prompt '{"image":2}' \
+          --mm-encoder-attn-backend triton_attn --limit-mm-per-prompt '{"image":5}' \
           --middleware vstra_vis_mw.vision_guard
     volumes:
       # weights / caches — set these four in .env
