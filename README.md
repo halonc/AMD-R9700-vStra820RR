@@ -45,6 +45,16 @@ more than double its single-stream number.
 Sources and conditions: [docs/RESULTS.md](docs/RESULTS.md); Strata's own record:
 [R9700-Strata-Qwen3.8-Flash-Next-Tuning](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning).
 
+## What it took
+
+The plan looked like assembly: vLLM, Paiton's kernels and Strata's ideas were all
+mature, so the work should have been wiring. It was not. The two seams are where
+every assumption broke — a missing ctypes prototype, a page-cache storm after the
+NUMA re-allocation, a parking layer that froze and never unfroze, a graph that looked
+captured but silently took the slow path — each one costing days of GPU windows and a
+full re-run of the judge suite. The real workload was several times the estimate; the
+numbers above are what survived it.
+
 ## What it is
 
 One engineering record: making **Qwen3.8-Flash-Next** (176B MoE, 3-bit W3A8,
