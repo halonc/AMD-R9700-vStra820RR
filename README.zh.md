@@ -1,4 +1,4 @@
-# vStra820RR
+# AMD-R9700-vStra820RR
 
 > **把 Strata 的思路搬进 vLLM 的单卡 R9700 推理框架——借助第三方高性能内核，做到可上生产、并发更强，KV cache 针对 NVMe SSD 做了深度优化。**
 
