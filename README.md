@@ -8,11 +8,11 @@
 
 The work on this card, reduced to two pictures. **This is the core of the project.**
 
-![Decode throughput: single stream and 4-way aggregate, old vLLM stack vs Strata vs vStra820RR](assets/perf-decode.png)
+![4-way decode throughput: vLLM 0.29 vs Strata vs vStra820RR](assets/perf-decode.png)
 
-![Prefill throughput at 16K: old vLLM stack vs Strata vs vStra820RR](assets/perf-prefill.png)
+![Prefill 16K: vLLM 0.29 vs Strata vs vStra820RR](assets/perf-prefill.png)
 
-| Metric | This stack | Before | Why it moved |
+| Metric | vStra820RR | vLLM 0.29 | Why it moved |
 |---|---:|---:|---|
 | Single stream, 128-token request | **55–63 tok/s** | 27–29 | the cold-expert path moved from PCIe to the CPU |
 | 4-way aggregate | **114–131 tok/s** | 42–46 | 4-way union of hot experts now fits; FD cuts the first token |
@@ -23,9 +23,9 @@ The work on this card, reduced to two pictures. **This is the core of the projec
 | Vision | **12/12** | — | tower on the host, image steps on `inputs_embeds` |
 | Quality | **GSM8K 295/300** | 294/300 | PPL exact, no regression |
 
-Strata on the same card is faster on a single stream (116–122 tok/s) and slower with
-four users (72–79 aggregate); that is the trade this project makes. The full
-conditions and the raw evidence are in [docs/RESULTS.md](docs/RESULTS.md).
+Strata on the same card is faster on a single stream and slower with four users
+(≈72 aggregate) and at prefill (≈1,950); that is the trade this project makes. The
+full conditions and the raw evidence are in [docs/RESULTS.md](docs/RESULTS.md).
 
 ## What it is
 
@@ -74,9 +74,19 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Reproduce it
 
-Prerequisites: one R9700 (32 GB) with ROCm 10, the public base image (pinned by
-digest), and the public weights — 108 GiB download, ~64 GB RAM, NVMe recommended
-for the PLE table. See [weights.md](weights.md).
+### Minimum configuration
+
+| Component | Minimum | Better |
+|---|---|---|
+| GPU | 1 × R9700, 32 GB (the planner refuses anything else) | — |
+| CPU | 12 vCPU with AVX-512 VNNI (the cold path uses VNNI intrinsics) | 16+ vCPU |
+| RAM | **64 GB hard floor** | 128 GB |
+| Disk | 120 GB free (108 GiB of weights + cache) | NVMe for PLE and parking |
+| Link | PCIe 3.0 x16 (13.8 GB/s measured) | Gen4 / Gen5 |
+| Runtime | Linux, Docker + compose v2, ROCm 10-capable host, `/dev/kfd` + `/dev/dri` | Ubuntu 24.04 |
+
+The public base image and the public weights are separate downloads; see
+[weights.md](weights.md).
 
 ```bash
 git clone https://github.com/halonc/vStra820RR
