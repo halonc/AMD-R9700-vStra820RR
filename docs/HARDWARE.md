@@ -3,6 +3,22 @@
 Every number in this repository was measured on one machine. This page records what
 that machine is, what it costs, and why a better host should be faster.
 
+## Minimum configuration
+
+| Component | Minimum | Better |
+|---|---|---|
+| GPU | 1 × R9700, 32 GB (the planner refuses anything else) | — |
+| CPU | 12 vCPU with AVX-512 VNNI (the cold path uses VNNI intrinsics) | 16+ vCPU |
+| RAM | **64 GB hard floor** | 128 GB |
+| Disk | 120 GB free (108 GiB of weights + cache) | NVMe for PLE and parking |
+| Link | PCIe 3.0 x16 (13.8 GB/s measured) | Gen4 / Gen5 |
+| Runtime | Linux, Docker + compose v2, ROCm 10-capable host, `/dev/kfd` + `/dev/dri` | Ubuntu 24.04 |
+
+The floor is enforced, not advisory: `vstra_plan.py` refuses to start when the GPU
+is not an R9700 or free VRAM is below ~30.5 GiB, and the RAM floor is what makes
+the cold pool + parking slab + PLE page cache close. Below 64 GB the box will swap,
+and a swapping box is slower than a smaller model.
+
 ## The machine
 
 | | |
