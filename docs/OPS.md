@@ -83,14 +83,28 @@ env pair is the reproducible unit.
 
 ## Known issues after the 2026-12-05 go-live
 
-Three defects were found by the stress window and fixed in this tree, but they are
-the kind of code that needs a soak before you trust it:
+These defects were found by the stress window or by production, and fixed in this tree
+(version 0.8.6); they are the kind of code that needs a soak before you trust it:
 
 1. **Guard acting before the engine is ready.** Fixed: the guard only logs until the
    first schedule.
 2. **C3 freeze never unfreezing.** Fixed: `G0` calls `c3_unfreeze`.
 3. **Mixed-batch limiter reserving 4 rows instead of 64.** Fixed: the other requests
    are reserved `max(1 + spec, 64)` rows.
+4. **Long prompt with images crashed the engine (fixed in 0.8.6, commit 0588081).**
+   A ~24K-token request with three images split into a 16,384-token chunk and a
+   7,907-token chunk. The second chunk exceeded 4,096 rows and went through the
+   overlay's layer-split path, which is safe and does not enter the compiled
+   artifact; but the `mm_ids` guard only recognised the compiled-bypass path and
+   raised, so the engine exited. The guard now also accepts the layer-split path; a
+   step that really put embeds into the compiled path still raises. Unit tests 5/5;
+   online repro: 24,418 tokens + 3 images, second chunk 8,034 tokens, correct answer,
+   no crash. The checkpoint `best_20261206` is the fixed build; the pre-fix copy is
+   kept as `best_20261206.prefix-orig`.
+5. **A compose rebuild can need a few restarts.** The first 3–4 new containers may
+   exit with code 3 within a second because the old container's VRAM is not released
+   yet and the planner's start-up probe fails; `restart: unless-stopped` eventually
+   gets there (~15 s extra). Not fixed; do not panic when it happens.
 
 If you run an older tree, avoid long-lived memory pressure: the parking layer can
 stay frozen until restart.
