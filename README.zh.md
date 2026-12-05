@@ -35,6 +35,10 @@ Agent 负载是 prefill 重的。Agent 每一轮都要把历史重新发一遍�
 
 来源与条件见 [docs/RESULTS.md](docs/RESULTS.md)；Strata 记录见 [R9700-Strata-Qwen3.8-Flash-Next-Tuning](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)。
 
+## 实际工作量
+
+原以为是把成熟素材拼起来：vLLM、Paiton 的内核、Strata 的思路都是现成的，剩下的应该只是接线。事实不是。两个接缝恰恰是所有假设失效的地方——一个漏掉的 ctypes 原型、NUMA 重新分配后的页缓存风暴、冻结后再也不解冻的停车层、看起来捕获了却悄悄走慢路径的 graph——每一个都要用掉几天的 GPU 窗口，并重跑整套判据。实际工作量是原估计的好几倍；上面的数字是扛过这些之后剩下的。
+
 ## 这是什么
 
 一份工程记录：让 **Qwen3.8-Flash-Next**（176B MoE，3-bit W3A8，204,800 上下文）在 **一张 32 GB 的 AMD Radeon AI PRO R9700**（RDNA4，gfx1201）上**稳定、持续地跑好**。外壳是 vLLM 0.29，算力是 Paiton 插件，内存策略来自 Strata：热专家在显存、冷专家在 CPU、按请求驻留、会话 KV 停到主机内存并溢出到 NVMe。
