@@ -170,9 +170,9 @@ but there is no SLA.
   new expert geometry.
 - **The GPU is the test rig too.** Every experiment stops the service; the numbers
   are medians over windows, not a single run.
-- **Some paths are still fragile.** The guard, the parking freeze/unfreeze and the
-  mixed-batch first-token path each had a defect found in production; fixes are in
-  this tree, but soak them before trusting them.
+- **Some paths are still fragile.** The guard, the parking freeze/unfreeze, the
+  mixed-batch first-token path and the image-step guard each had a defect found in
+  production; fixes are in this tree (0.8.6), but soak them before trusting them.
 - **Dead ends are documented.** Read [docs/DEAD-ENDS.md](docs/DEAD-ENDS.md) before
   trying a flag: MTP k=4, bigger static tiers, 8K chunks and several others were
   measured and rejected.
