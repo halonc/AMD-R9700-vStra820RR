@@ -47,6 +47,21 @@ stated so the numbers can be reproduced or challenged.
 | PPL zh / en / code | **9.2178 / 7.7545 / 1.6545** (exact vs the reference) |
 | MMLU-Pro-700 | 85.86% (measured on the v2.1 stack; unchanged code path) |
 
+
+## Comparisons and their sources
+
+The two comparison stacks are cited from their own records, not re-run in the same
+window, so treat the chart as indicative rather than a controlled A/B:
+
+- **vLLM 0.29 baseline** — the previous T20 configuration of the same model on the
+  same card: 27–29 tok/s single, 42–46 at 4-way, ~265 tok/s prefill.
+- **Strata** — its own tuning record
+  ([R9700-Strata-Qwen3.8-Flash-Next-Tuning](https://github.com/halonc/R9700-Strata-Qwen3.8-Flash-Next-Tuning)):
+  95–99 tok/s single-stream steady (peak 108), 72.3 at 4-way with `--batch 4`,
+  1,900–2,100 tok/s prefill at 16–64K. It also falls to ~57 tok/s at 230K and its
+  single-stream number is acceptance-dependent (the record notes 30 tok/s at 60%
+  MTP acceptance).
+
 ## How to read these numbers
 
 - **Single stream is quoted two ways.** 55–63 tok/s is a 128-token request with the
