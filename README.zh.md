@@ -10,11 +10,11 @@
 
 同一张卡上的两轮工作，浓缩成两张图。**这是整个项目最核心的部分。**
 
-![解码吞吐：单流与 4 路合计，旧 vLLM 栈 vs Strata vs vStra820RR](assets/perf-decode.png)
+![4 路解码吞吐：vLLM 0.29 vs Strata vs vStra820RR](assets/perf-decode.png)
 
-![16K 预填充吞吐：旧 vLLM 栈 vs Strata vs vStra820RR](assets/perf-prefill.png)
+![16K 预填充：vLLM 0.29 vs Strata vs vStra820RR](assets/perf-prefill.png)
 
-| 指标 | 现在 | 改造前 | 为什么变了 |
+| 指标 | vStra820RR | vLLM 0.29 | 为什么变了 |
 |---|---:|---:|---|
 | 单流（128 token 请求） | **55–63 tok/s** | 27–29 | 冷专家从 PCIe 搬到 CPU 计算 |
 | 4 路合计 | **114–131 tok/s** | 42–46 | 4 路并集能放进热集；FD 降低首字 |
@@ -25,7 +25,7 @@
 | 识图 | **12/12** | — | 视觉塔放主机，含图步走 `inputs_embeds` |
 | 质量 | **GSM8K 295/300** | 294/300 | PPL 精确，没有退化 |
 
-同卡上的 Strata 单流更快（116–122 tok/s），4 路更慢（合计 72–79）；这就是本项目的取舍。完整条件与原始证据见 [docs/RESULTS.md](docs/RESULTS.md)。
+同卡上的 Strata 单流更快，但 4 路合计只有约 72、预填充约 1,950；这就是本项目的取舍。完整条件与原始证据见 [docs/RESULTS.md](docs/RESULTS.md)。
 
 ## 这是什么
 
@@ -53,7 +53,18 @@
 
 ## 复现
 
-前置：一张 R9700（32 GB）+ ROCm 10、公共底座镜像（digest 钉死）、公共权重——下载 108 GiB，约 64 GB 内存，PLE 表建议放 NVMe。见 [weights.md](weights.md)。
+### 最低配置
+
+| 组件 | 最低 | 更好 |
+|---|---|---|
+| 显卡 | 1 × R9700 32 GB（规划器拒绝其它卡） | — |
+| CPU | 12 vCPU，支持 AVX-512 VNNI（冷路径用 VNNI 指令） | 16+ vCPU |
+| 内存 | **64 GB 硬下限** | 128 GB |
+| 磁盘 | 120 GB 可用（108 GiB 权重 + 缓存） | PLE 与停车放 NVMe |
+| 链路 | PCIe 3.0 x16（实测 13.8 GB/s） | Gen4 / Gen5 |
+| 运行时 | Linux、Docker + compose v2、ROCm 10 可用的宿主、`/dev/kfd` + `/dev/dri` | Ubuntu 24.04 |
+
+公共底座镜像和公共权重是分开下载的，见 [weights.md](weights.md)。
 
 ```bash
 git clone https://github.com/halonc/vStra820RR
