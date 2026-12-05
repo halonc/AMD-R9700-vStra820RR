@@ -381,17 +381,45 @@ def _capture_model(self, *args, **kwargs):
 
 
 # ---------------------------------------------------------------- a6 防线：步级
+def _overlay_split_count():
+    """覆盖层（fnx_experts）按层分段路径的累计调用次数；取不到返回 None。
+
+    2026-12-06 修复：长的含图 prefill（单请求、>4096 行）会被覆盖层 `_lm_call` 接管，
+    它在 Python 里逐层逐段调用各层（本身就是未编译路径），不会再往下调到 `_model_call`，
+    于是 a6 防线数不到 bypass、误判"embeds 进了编译产物"并让引擎退出（r15 0.8.6 线上崩溃：
+    num_computed=16384、本步 7907 行、带 3 张图）。分段路径每次调用后 `_LM['n'] += 1`。
+    """
+    mod = sys.modules.get('paiton_vllm_plugin.flashnext.fnx_experts')
+    lm = getattr(mod, '_LM', None) if mod is not None else None
+    if not isinstance(lm, dict):
+        return None
+    try:
+        return int(lm.get('n', 0))
+    except (TypeError, ValueError):
+        return None
+
+
 def _execute_model(self, scheduler_output, *args, **kwargs):
     _STATE['step_mm'] = False
     _STATE['embeds_step_built'] = False
     _STATE['embeds_step_bypass'] = 0
+    split0 = _overlay_split_count()
     try:
         out = _STATE['orig']['exec'](self, scheduler_output, *args, **kwargs)
     finally:
         _STATE['step_mm'] = False
     if _STATE['embeds_step_built'] and not _STATE['embeds_step_bypass']:
-        raise RuntimeError('[PAITON_FN_MM_IDS] !!! 本步建了 inputs_embeds 却没走未编译 forward'
-                           '（embeds 进了编译产物）')
+        split1 = _overlay_split_count()
+        if split0 is not None and split1 is not None and split1 > split0:
+            # embeds 由覆盖层按层分段路径消费（逐层 Python 调用，不经编译产物）→ 合法。
+            _STATE['embeds_step_bypass'] += 1
+            _STATE['embeds_total'] += 1
+            if _STATE.get('split_logged', 0) < 3:
+                _STATE['split_logged'] = _STATE.get('split_logged', 0) + 1
+                _log('含图 prefill 步由覆盖层按层分段执行（未编译路径，a6 认可）')
+        else:
+            raise RuntimeError('[PAITON_FN_MM_IDS] !!! 本步建了 inputs_embeds 却没走未编译 forward'
+                               '（embeds 进了编译产物）')
     return out
 
 
