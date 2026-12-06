@@ -70,13 +70,29 @@ def _reject():
                     media_type='application/json')
 
 
+async def _mm_reset(request):
+    """会话 7 B1：守护 G1 mm_clear 标志 → 官方 reset_mm_cache（先清 P0 发送端再清 P1 接收端）。
+
+    先删标志（并发请求只触发一次）；拿不到 engine_client 时退回旧的 gc 扫描。"""
+    try:
+        os.unlink(MM_CLEAR_FLAG)
+    except OSError:
+        return                                      # 别的请求已经处理了
+    ec = getattr(getattr(getattr(request, 'app', None), 'state', None), 'engine_client', None)
+    if ec is not None and callable(getattr(ec, 'reset_mm_cache', None)):
+        try:
+            await ec.reset_mm_cache()
+            _log('GUARD G1 mm_clear 官方 reset_mm_cache 完成（P0 发送端 → P1 接收端）')
+            return
+        except Exception as e:                      # noqa: BLE001
+            _log('!!! GUARD G1 mm_clear reset_mm_cache 失败 %r → 退回 gc 扫描' % (e,))
+    n = clear_sender_caches()
+    _log('GUARD G1 mm_clear 退回 gc 扫描：sender_caches=%d' % n)
+
+
 async def vision_guard(request, call_next):
     if os.path.exists(MM_CLEAR_FLAG):
-        clear_sender_caches()
-        try:
-            os.unlink(MM_CLEAR_FLAG)
-        except OSError:
-            pass
+        await _mm_reset(request)
     if os.path.exists(OFF_FLAG) and request.method == 'POST' and \
             request.url.path.endswith(('/chat/completions', '/completions')):
         body = await request.body()
