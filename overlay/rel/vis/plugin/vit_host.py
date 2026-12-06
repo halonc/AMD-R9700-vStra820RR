@@ -553,6 +553,126 @@ def guard_vision_off(_level=3):
     return 'vision=off tower-host -%.0f MiB' % (n / 2 ** 20) if n else 'vision=off'
 
 
+
+# ---------------------------------------------------------------- 会话 7 D1：视觉塔权重校验（只记录）
+# PAITON_FN_VIS_DIAG=1 才启用；=0 时下面的函数在第一行 return，不算、不挂线程（与 0.8.6 逐位相同）。
+# 装载时记每个视觉张量的校验和（int16/int32 视图求和，int64 累加；主机 pinned 与 arena 各一份）；
+# 每次编码前（H2D/现读之后）与编码后在 GPU 上复核；主机副本由后台线程每 PAITON_FN_VIS_DIAG_HOST_S 秒复核。
+# 只在不一致时打日志（前 20 次全打，之后每 100 次一次），指出最先不一致的张量名。
+_D1 = {'on': None, 'ref': None, 'ref_gpu': None, 'bad': 0, 'chk': 0, 'thread': None, 'host_bad': 0}
+
+
+def diag_on():
+    if _D1['on'] is None:
+        _D1['on'] = os.environ.get('PAITON_FN_VIS_DIAG', '0').strip() == '1'
+    return _D1['on']
+
+
+def _sum_view(t):
+    es = int(t.element_size())
+    if es == 2:
+        return t.view(torch.int16)
+    if es == 4:
+        return t.view(torch.int32)
+    return t.view(torch.uint8)
+
+
+def _gpu_sums():
+    return torch.stack([_sum_view(p.data.reshape(-1)).sum(dtype=torch.int64) for p, _o, _n in _H['items']])
+
+
+def _host_sums():
+    import numpy as np
+    mem = _H.get('host')
+    if mem is not None:
+        base = (ctypes.c_uint8 * mem['n']).from_address(mem['ptr'])
+        buf = np.frombuffer(base, dtype=np.uint8)
+    elif _H.get('host_t') is not None:
+        buf = _H['host_t'].numpy()
+    else:
+        return None
+    out = []
+    for p, off, nb in _H['items']:
+        es = int(p.element_size())
+        dt = np.int16 if es == 2 else (np.int32 if es == 4 else np.uint8)
+        out.append(int(buf[off:off + nb].view(dt).sum(dtype=np.int64)))
+    return out
+
+
+def _d1_names(idx, k=8):
+    names = _H.get('names') or []
+    return [names[i] if i < len(names) else '#%d' % i for i in idx[:k]]
+
+
+def d1_init():
+    """offload_after_load 末尾调用：记基准（主机 + arena），二者应相同。"""
+    if not diag_on() or not _H['items']:
+        return
+    try:
+        ref_h = _host_sums()
+        ref_g = _gpu_sums()
+        g = ref_g.tolist()
+        _D1['ref'] = g
+        _D1['ref_gpu'] = ref_g
+        diff = [i for i, (a, b) in enumerate(zip(ref_h or g, g)) if a != b]
+        _log('VSTRA VISDIAG D1 on：基准 %d 个张量（主机 %s，arena 与主机%s）'
+             % (len(g), '有' if ref_h is not None else '无', '一致' if not diff else '不一致 %r' % _d1_names(diff)))
+        if _D1['thread'] is None:
+            iv = float(os.environ.get('PAITON_FN_VIS_DIAG_HOST_S', '600') or 600)
+            th = threading.Thread(target=_d1_host_loop, args=(iv,), name='visdiag-d1', daemon=True)
+            _D1['thread'] = th
+            th.start()
+    except Exception as e:                          # noqa: BLE001
+        _log('!!! VSTRA VISDIAG D1 基准失败（%r）→ D1 关' % (e,))
+        _D1['on'] = False
+
+
+def d1_check(when):
+    """编码前（when='pre'）/ 编码后（'post'）复核 arena 里的视觉权重。"""
+    if not diag_on() or _D1['ref_gpu'] is None:
+        return
+    try:
+        cur = _gpu_sums()
+        _D1['chk'] += 1
+        bad = (cur != _D1['ref_gpu']).nonzero().flatten().tolist()
+        if bad:
+            _D1['bad'] += 1
+            n = _D1['bad']
+            if n <= 20 or n % 100 == 0:
+                _log('!!! VSTRA VISDIAG D1 arena 视觉权重不一致 when=%s 张量 %d/%d 个 前几个=%r（第 %d 次 / 共查 %d 次）'
+                     % (when, len(bad), len(_H['items']), _d1_names(bad), n, _D1['chk']))
+    except Exception as e:                          # noqa: BLE001
+        _once('d1-check-fail', '!!! VSTRA VISDIAG D1 复核失败（%r）' % (e,))
+
+
+def _d1_host_once():
+    """主机 pinned 副本复核一次；返回不一致的张量下标列表（None = 没查）。"""
+    if _H.get('host') is None and _H.get('host_t') is None:
+        return None                                 # G2 已释放主机副本 / 现读模式
+    with _LOCK:                                     # 与 G2/G3 释放主机缓冲互斥
+        cur = _host_sums()
+    if cur is None or _D1['ref'] is None:
+        return None
+    bad = [i for i, (a, b) in enumerate(zip(cur, _D1['ref'])) if a != b]
+    if bad:
+        _D1['host_bad'] += 1
+        n = _D1['host_bad']
+        if n <= 20 or n % 100 == 0:
+            _log('!!! VSTRA VISDIAG D1 主机 pinned 视觉权重不一致 张量 %d/%d 个 前几个=%r（第 %d 次）'
+                 % (len(bad), len(cur), _d1_names(bad), n))
+    return bad
+
+
+def _d1_host_loop(iv):
+    import time as _t
+    while True:
+        _t.sleep(max(30.0, iv))
+        try:
+            _d1_host_once()
+        except Exception as e:                      # noqa: BLE001
+            _once('d1-host-fail', '!!! VSTRA VISDIAG D1 主机复核失败（%r）' % (e,))
+
+
 def _copy_weights():
     """pinned -> arena（当前流），并清 owner / 置 dirty。"""
     FX, ar = _arena()
@@ -650,9 +770,11 @@ def _vision_forward(self, *args, **kwargs):
     if not _tower_loaded():
         return _H['orig_forward'](self, *args, **kwargs)
     _before_encode()
+    d1_check('pre')
     try:
         return _H['orig_forward'](self, *args, **kwargs)
     finally:
+        d1_check('post')
         _after_encode()
 
 
@@ -745,6 +867,7 @@ def offload_after_load(model):
          % (alloc / 2 ** 20, how, len(items), sum(int(p.numel()) for _, p in params),
             sum(sizes), ar_size / 2 ** 20))
     _log('参数视图 -> arena[0:%d]，每图编码前 H2D 一次；LM 入口复位有效标志' % alloc)
+    d1_init()
     return True
 
 
