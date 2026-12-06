@@ -423,6 +423,186 @@ def _execute_model(self, scheduler_output, *args, **kwargs):
     return out
 
 
+
+# ---------------------------------------------------------------- 会话 7 D2 / D3（只记录；PAITON_FN_VIS_DIAG=1 才装）
+# D2：每张新编码的图一行（mm_hash、网格、pixel_values 指纹、编码输出 absmax/std/NaN）；同一 mm_hash 再次编码时
+#     pixel_values 指纹与首次不同 → 报警（P1 处理缓存里的数据被改）；每个请求第一次取用某图的编码缓存时
+#     复核输出指纹，与编码时不同 → 报警（GPU 编码缓存被写坏）。
+# D3：execute_model 抛 torch.OutOfMemoryError 时，死前打显存分类 + 最大张量清单 + memory_summary，再原样抛出。
+_D2 = {'on': None, 'pending': [], 'fp': {}, 'seen': set(), 'enc': 0, 'alarm': 0, 'hit': 0}
+_D2_MAX = 4096
+
+
+def diag_on():
+    if _D2['on'] is None:
+        _D2['on'] = os.environ.get('PAITON_FN_VIS_DIAG', '0').strip() == '1'
+    return _D2['on']
+
+
+def _pv_fp(item):
+    import torch
+    try:
+        el = item['pixel_values']
+        pv = getattr(el, 'data', el)
+        g = item.get('image_grid_thw') if hasattr(item, 'get') else None
+        g = getattr(g, 'data', g)
+        grid = tuple(int(x) for x in g.reshape(-1).tolist()) if g is not None else None
+        return (tuple(pv.shape), round(float(torch.sum(pv, dtype=torch.float64)), 3),
+                round(float(pv.abs().max()), 5)), grid
+    except Exception:                               # noqa: BLE001
+        return None, None
+
+
+def _out_fp(t):
+    import torch
+    x = t.float()
+    return (round(float(torch.sum(x, dtype=torch.float64)), 3), round(float(x.abs().max()), 5),
+            round(float(x.std()), 5), int(torch.isnan(x).sum()))
+
+
+def _d2_alarm(msg):
+    _D2['alarm'] += 1
+    n = _D2['alarm']
+    if n <= 20 or n % 100 == 0:
+        _log('!!! VSTRA VISDIAG D2 ' + msg + '（第 %d 次）' % n)
+
+
+def _d2_prepare(orig):
+    def prepare_mm_inputs(self, scheduled_encoder_inputs):
+        hashes, kwargs = orig(self, scheduled_encoder_inputs)
+        try:
+            _D2['pending'] = [(h, _pv_fp(it)) for h, (_mod, it) in zip(hashes, kwargs)]
+        except Exception:                           # noqa: BLE001
+            _D2['pending'] = []
+        return hashes, kwargs
+    prepare_mm_inputs._vis_diag = True
+    return prepare_mm_inputs
+
+
+def _d2_execute(orig):
+    def execute_mm_encoder(self, mm_kwargs):
+        outs = orig(self, mm_kwargs)
+        pend, _D2['pending'] = _D2['pending'], []
+        if _STATE.get('capturing') or len(pend) != len(outs):
+            return outs                              # profile / 探针 / 捕获：不记
+        try:
+            for (h, (pvfp, grid)), o in zip(pend, outs):
+                ofp = _out_fp(o)
+                rec = _D2['fp'].get(h)
+                _D2['enc'] += 1
+                k = 1 if rec is None else rec['k'] + 1
+                _log('VSTRA VISDIAG D2 enc mm=%s grid=%s tok=%d pv=%s out=(sum %s absmax %s std %s nan %d) 第%d次编码'
+                     % (str(h)[:16], grid, int(o.shape[0]), pvfp, ofp[0], ofp[1], ofp[2], ofp[3], k))
+                if rec is not None and pvfp is not None and rec['pv'] is not None and pvfp != rec['pv']:
+                    _d2_alarm('同一图片 pixel_values 与首次不同 mm=%s 首次=%r 现在=%r（处理缓存数据被改？）'
+                              % (str(h)[:16], rec['pv'], pvfp))
+                if rec is not None and ofp[:2] != rec['out'][:2]:
+                    _d2_alarm('同一图片重编码输出与首次不同 mm=%s 首次=%r 现在=%r'
+                              % (str(h)[:16], rec['out'], ofp))
+                _D2['fp'][h] = {'pv': pvfp if rec is None else rec['pv'],
+                                'out': ofp if rec is None else rec['out'], 'cur': ofp, 'k': k}
+                while len(_D2['fp']) > _D2_MAX:
+                    _D2['fp'].pop(next(iter(_D2['fp'])))
+        except Exception as e:                      # noqa: BLE001
+            _once('d2-exec', '!!! VSTRA VISDIAG D2 记录失败（%r）' % (e,))
+        return outs
+    execute_mm_encoder._vis_diag = True
+    return execute_mm_encoder
+
+
+def _d2_gather(orig):
+    def gather_mm_embeddings(self, req_ids, *args, **kwargs):
+        try:
+            if not _STATE.get('capturing'):
+                outs = self.encoder_cache.encoder_outputs
+                for rid in req_ids:
+                    for f in self.encoder_cache.mm_features.get(rid, ()) or ():
+                        h = getattr(f, 'identifier', None)
+                        key = (rid, h)
+                        if h is None or key in _D2['seen'] or h not in outs:
+                            continue
+                        _D2['seen'].add(key)
+                        if len(_D2['seen']) > 4 * _D2_MAX:
+                            _D2['seen'].clear()
+                        rec = _D2['fp'].get(h)
+                        if rec is None:
+                            continue
+                        ofp = _out_fp(outs[h])
+                        if ofp[:2] != rec['cur'][:2]:
+                            _d2_alarm('编码缓存内容变了 mm=%s req=%s 编码时=%r 现在=%r'
+                                      % (str(h)[:16], rid, rec['cur'], ofp))
+        except Exception as e:                      # noqa: BLE001
+            _once('d2-gather', '!!! VSTRA VISDIAG D2 复核失败（%r）' % (e,))
+        return orig(self, req_ids, *args, **kwargs)
+    gather_mm_embeddings._vis_diag = True
+    return gather_mm_embeddings
+
+
+def _d3_dump(e):
+    import torch
+    try:
+        M = 2 ** 20
+        fr, tot = torch.cuda.mem_get_info()
+        _log('!!! VSTRA VISDIAG D3 OOM：%s' % (str(e).splitlines()[0][:200],))
+        _log('!!! VSTRA VISDIAG D3 allocated=%.0f MiB reserved=%.0f MiB peak=%.0f MiB 设备空闲=%.0f/%.0f MiB'
+             % (torch.cuda.memory_allocated() / M, torch.cuda.memory_reserved() / M,
+                torch.cuda.max_memory_allocated() / M, fr / M, tot / M))
+        try:
+            from . import fnx_experts as FX
+            os.environ['PAITON_FN_R4_VRAM_LOG'] = '1'
+            os.environ['PAITON_FN_R4_VRAM_SNAP'] = '1'
+            FX._vram_log('oom')                    # 覆盖层的分类记账（scratch/arena/stage/w8/fuse…）
+            FX._vram_dump(top=30)                   # 最大的 30 个张量（按存储去重）
+        except Exception as e2:                     # noqa: BLE001
+            _log('!!! VSTRA VISDIAG D3 覆盖层清单失败 %r' % (e2,))
+        try:
+            enc = 0
+            for o in __import__('gc').get_objects():
+                if type(o).__name__ == 'EncoderCache':
+                    enc += sum(int(t.numel()) * int(t.element_size()) for t in o.encoder_outputs.values())
+            _log('!!! VSTRA VISDIAG D3 编码缓存 %.1f MiB' % (enc / M))
+        except Exception:                           # noqa: BLE001
+            pass
+        for ln in torch.cuda.memory_summary(abbreviated=True).splitlines()[:40]:
+            _log('!!! VSTRA VISDIAG D3 | ' + ln)
+    except Exception as e3:                         # noqa: BLE001
+        _log('!!! VSTRA VISDIAG D3 记录失败 %r' % (e3,))
+
+
+def _d3_exec(orig):
+    def execute_model(self, scheduler_output, *args, **kwargs):
+        try:
+            return orig(self, scheduler_output, *args, **kwargs)
+        except Exception as e:                      # noqa: BLE001
+            import torch
+            if isinstance(e, torch.OutOfMemoryError):
+                _d3_dump(e)
+            raise
+    execute_model._vis_diag = True
+    return execute_model
+
+
+def diag_install():
+    if not diag_on():
+        return False
+    try:
+        from vllm.v1.worker.gpu.mm import encoder_runner as ER
+        from vllm.v1.worker.gpu import model_runner as MR
+        E = ER.EncoderRunner
+        if not getattr(E.prepare_mm_inputs, '_vis_diag', False):
+            E.prepare_mm_inputs = _d2_prepare(E.prepare_mm_inputs)
+            E.execute_mm_encoder = _d2_execute(E.execute_mm_encoder)
+            E.gather_mm_embeddings = _d2_gather(E.gather_mm_embeddings)
+        if not getattr(MR.GPUModelRunner.execute_model, '_vis_diag', False):
+            MR.GPUModelRunner.execute_model = _d3_exec(MR.GPUModelRunner.execute_model)
+        _log('VSTRA VISDIAG D2/D3 on（每张新编码的图一行；缓存内容变化 / OOM 时报警）')
+        return True
+    except Exception as e:                          # noqa: BLE001
+        _log('!!! VSTRA VISDIAG D2/D3 装不上（%r）→ 不装' % (e,))
+        _D2['on'] = False
+        return False
+
+
 def install(vllm_config=None):
     if not enabled():
         return False
@@ -478,4 +658,5 @@ def install(vllm_config=None):
     _STATE['installed'] = True
     _log('installed（dummy 无 embeds；步标志在 gather 之后；含图步未编译 forward；'
          '纯文本/解码 = 生产 input_ids）')
+    diag_install()
     return True
