@@ -58,21 +58,14 @@ def _cache_entries(o):
 
 
 def mm_clear(_level=1):
-    """R15 守护 G1 第 ② 步：清本进程的 mm 处理缓存，并给 API 进程留标志。"""
-    caches = _iter_mm_caches()
-    n = 0
-    entries = 0
-    for c in caches:
-        try:
-            entries += max(0, _cache_entries(c))
-            c.clear_cache()
-            n += 1
-        except Exception as e:                          # noqa: BLE001
-            _log('guard', f'!!! mm_clear 清 {type(c).__name__} 失败：{e!r}')
-    _touch_flag(_flag('PAITON_FN_MM_CLEAR_FLAG', MM_CLEAR_FLAG))
-    if n:
-        return 'mm_caches=%d entries=%d' % (n, entries)
-    return ''
+    """R15 守护 G1 第 ② 步（会话 7 B1 修）：只给 API 进程留标志，由中间件调官方 reset_mm_cache。
+
+    旧实现在引擎进程按 gc 扫 `vllm.multimodal*` 对象直接清：12-06 23:11 UTC 实测两侧都没扫到（空操作），
+    且只清一侧会让 P0 发送端 / P1 接收端不同步。官方 `AsyncLLM.reset_mm_cache()` 先清 P0 再清 P1，窗口最小；
+    撞上不同步时 vLLM 抛可重试的 MultiModalCacheMissError，不会给出错数据。返回非空，守护一定会记日志。
+    """
+    ok = _touch_flag(_flag('PAITON_FN_MM_CLEAR_FLAG', MM_CLEAR_FLAG))
+    return 'flag→API reset_mm_cache（P0→P1）' if ok else ''
 
 
 def _guard_vision_free(level):
@@ -128,25 +121,70 @@ def register_r15_guards():
         _log('guard', 'R15 守护回调已注册：mm_clear / vision_free / vision_off')
     return ok
 
-def max_pixels_cap():
-    v = os.environ.get('PAITON_FN_VISION_MAX_PIXELS', '').strip()
+def _env_pos_int(name):
+    v = os.environ.get(name, '').strip()
     return int(v) if v.isdigit() and int(v) > 0 else None
 
-def clamp_smart_resize(fn, cap):
-    if getattr(fn, '_paiton_cap', None) == cap:
+
+def max_pixels_cap():
+    return _env_pos_int('PAITON_FN_VISION_MAX_PIXELS')
+
+
+def token_limits():
+    """会话 7：图片 token 上下限（参照 llama.cpp --image-min-tokens/--image-max-tokens）。
+
+    PAITON_FN_VISION_MIN_TOKENS / PAITON_FN_VISION_MAX_TOKENS（compose 由 .env 的
+    VSTRA_IMG_MIN_TOKENS / VSTRA_IMG_MAX_TOKENS 传入）。一个图片 token = factor×factor 像素，
+    factor = patch_size × merge_size（本模型 16×2=32），在 smart_resize 调用时按实参换算。
+    """
+    lo = _env_pos_int('PAITON_FN_VISION_MIN_TOKENS')
+    hi = _env_pos_int('PAITON_FN_VISION_MAX_TOKENS')
+    if lo is not None and hi is not None and lo > hi:
+        lo = hi
+    return lo, hi
+
+
+def clamp_limits(factor, min_pixels, max_pixels, cap, lo_tok=None, hi_tok=None):
+    """纯函数：给出最终 (min_pixels, max_pixels)。
+
+    max：设了 token 上限 → 以 token 上限为准（覆盖像素上限）；否则用像素上限 cap；再与处理器自带值取小。
+    min：设了 token 下限 → 抬到 token 下限（小图放大）；再不超过 max。
+    """
+    f2 = int(factor) * int(factor)
+    max_pixels = int(max_pixels)
+    if hi_tok is not None:
+        max_pixels = min(max_pixels, hi_tok * f2)
+    elif cap is not None:
+        max_pixels = min(max_pixels, cap)
+    min_pixels = int(min_pixels)
+    if lo_tok is not None:
+        min_pixels = max(min_pixels, lo_tok * f2)
+    min_pixels = min(min_pixels, max_pixels)
+    return min_pixels, max_pixels
+
+
+def clamp_smart_resize(fn, cap, lo_tok=None, hi_tok=None):
+    key = (cap, lo_tok, hi_tok)
+    if getattr(fn, '_paiton_cap', None) == key:
         return fn
+    fn = getattr(fn, '__wrapped__', fn) if getattr(fn, '_paiton_cap', None) is not None else fn
 
     def smart_resize(height, width, factor=28, min_pixels=56 * 56, max_pixels=14 * 14 * 4 * 1280, **kw):
-        max_pixels = min(int(max_pixels), cap)
-        min_pixels = min(int(min_pixels), max_pixels)
-        return fn(height, width, factor=factor, min_pixels=min_pixels, max_pixels=max_pixels, **kw)
-    smart_resize._paiton_cap = cap
+        min_pixels, max_pixels = clamp_limits(factor, min_pixels, max_pixels, cap, lo_tok, hi_tok)
+        h, w = fn(height, width, factor=factor, min_pixels=min_pixels, max_pixels=max_pixels, **kw)
+        if lo_tok is not None and h * w > max_pixels:
+            # 放大分支按 ceil 取整可能冲过上限（上下限很近时）：上限优先，按不放大重算
+            h, w = fn(height, width, factor=factor, min_pixels=int(factor) * int(factor),
+                      max_pixels=max_pixels, **kw)
+        return h, w
+    smart_resize._paiton_cap = key
     smart_resize.__wrapped__ = fn
     return smart_resize
 
 def install_processor_cap():
     cap = max_pixels_cap()
-    if cap is None or _CAP_DONE:
+    lo_tok, hi_tok = token_limits()
+    if (cap is None and lo_tok is None and hi_tok is None) or _CAP_DONE:
         return list(_CAP_DONE)
     import importlib
     targets = (('transformers.models.qwen2_vl.image_processing_qwen2_vl', 'smart_resize'), ('transformers.models.qwen2_vl.image_processing_qwen2_vl_fast', 'smart_resize'), ('vllm.model_executor.models.qwen3_vl', 'image_smart_resize'), ('vllm.model_executor.models.qwen2_vl', 'image_smart_resize'))
@@ -157,9 +195,13 @@ def install_processor_cap():
             continue
         fn = getattr(mod, attr, None)
         if callable(fn):
-            setattr(mod, attr, clamp_smart_resize(fn, cap))
+            setattr(mod, attr, clamp_smart_resize(fn, cap, lo_tok, hi_tok))
             _CAP_DONE.append(f'{mod_name}.{attr}')
-    _log('cap', f'max_pixels <= {cap:,} in {len(_CAP_DONE)} resize sites (pid {os.getpid()})')
+    if lo_tok is None and hi_tok is None:
+        _log('cap', f'max_pixels <= {cap:,} in {len(_CAP_DONE)} resize sites (pid {os.getpid()})')
+    else:
+        _log('cap', f'image tokens min={lo_tok} max={hi_tok}（每 token = factor² 像素；像素上限 {cap}'
+                    f'{"，被 token 上限覆盖" if hi_tok is not None else ""}）in {len(_CAP_DONE)} resize sites (pid {os.getpid()})')
     return list(_CAP_DONE)
 
 def chunked_forward(orig, rows):
