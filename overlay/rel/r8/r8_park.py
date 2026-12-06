@@ -5805,6 +5805,31 @@ def _mixcap_summary(request):
         _MIXSUM['probes'].add(rid)                             # 探针所在步/它自己的限行不计入统计
 
 
+# 会话 7 B3（12-06）：C3 恢复 / 任何续算起点不在 LM_ROWS 边界上的单请求。
+# 23:46 UTC OOM：r8 hit B 用消息末尾检查点 K=14367 续算，14367 % 4096 = 2079 → 覆盖层 R6-2
+# `_why` 返回 'unaligned'，11184 行一次进 GDN（chunk_gated_delta_rule_fwd_h 申请 264 MiB 失败）。
+# 修法同 mixcap 复对齐：本块 > LM_ROWS 行且 ctx0 不对齐时，先只排到下一个 LM_ROWS 边界
+# （LM_ROWS − ctx0 % LM_ROWS 行，≤ LM_ROWS 行本来就不分段、显存与一段相同），之后的块对齐、照常按层分段。
+# ctx0 已对齐 / 本块 ≤ LM_ROWS / ctx0 == 0 → 原样返回（单请求对齐路径逐字节不变）。REALIGN=0 → 逐位旧行为。
+REALIGN = ENV.get('PAITON_FN_R8_REALIGN', '1') == '1'
+
+
+def _realign_single(rid, num_computed, k):
+    if not REALIGN or k <= LM_ROWS or num_computed <= 0:
+        return k
+    r = num_computed % LM_ROWS
+    if r == 0:
+        return k
+    k1 = LM_ROWS - r
+    c = CORE.c if CORE is not None else {}
+    c['realign'] = c.get('realign', 0) + 1
+    n = c['realign']
+    if n <= 20 or n % 100 == 0:
+        _log('VSTRA R8 realign req=%s ctx0=%d rows %d->%d（续算起点不对齐 %d，先补到 %d 边界；第 %d 次）'
+             % (rid, num_computed, k, k1, r, LM_ROWS, n))
+    return k1
+
+
 def _mixcap_limit(self, request, num_computed, k):
     """多请求步限行。返回本步实际排入的块长（0 = 本步不排该请求，下一步再试）。
 
@@ -5820,8 +5845,8 @@ def _mixcap_limit(self, request, num_computed, k):
     rid = getattr(request, 'request_id', '?')
     nreqs = _mixcap_sched_counts(self)
     if nreqs <= 1:
-        if rid not in _MIX_TAINT:                                   # 纯单请求：不进任何新逻辑
-            return k
+        if rid not in _MIX_TAINT:                                   # 纯单请求：只在"续算起点不对齐"时复对齐
+            return _realign_single(rid, num_computed, k)
         r = num_computed % LM_ROWS                                  # 限行后的复对齐（见上面的说明）
         if r == 0:
             _MIX_TAINT.pop(rid, None)
@@ -6494,6 +6519,7 @@ def bootstrap():
 # R15 S：多请求步限行启动行（判定器按它取开关与段长；格式定死）。
 if MIXCAP and LM_ON and LM_ROWS > DECODE_MAX_M:
     _log('VSTRA R8 mixcap on cap=%d' % LM_ROWS)
+    _log('VSTRA R8 realign %s（单请求续算起点不对齐时先补到 %d 边界）' % ('on' if REALIGN else 'off', LM_ROWS))
 else:
     _log('VSTRA R8 mixcap off')
 
