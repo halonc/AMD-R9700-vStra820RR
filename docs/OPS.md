@@ -133,6 +133,19 @@ same checkpoint (`best_20261206`, with the previous content kept as
 The version label and `.env` remain at 0.8.6; nothing in this round required a
 compose or model change.
 
+## 0.8.7 (2026-12-07)
+
+- **Refusal-direction ablation is on by default.** Runtime only; weights unchanged.
+  Strength and direction live in `abl/control.json` (mounted at `/abl/ctl`), re-read
+  without a restart; `VSTRA_ABL=0` removes the feature. Details: [ABL.md](ABL.md).
+- **Image conversations park.** The match key includes an image-content signature;
+  `PAITON_FN_R8_MM_BYPASS=1` restores the 0.8.6 "no parking for images" behaviour.
+- **Startup.** Fingerprint hits plus `TVM_FFI_CACHE_DIR` bring a warm start to about
+  300 s (384 s on a miss).
+- **Logs.** The production compose writes date-rotated files to `/logs` with a
+  six-day retention; the repo's `compose.yaml` keeps plain stdout unless you add the
+  `./logs:/logs` mount.
+
 ## Capacity
 
 - 4 concurrent 32K conversations is the comfortable operating point.
