@@ -1,0 +1,6 @@
+{
+ "name": "preset_c4_pc2_s125_NOT_W4_VALIDATED",
+ "dir": "/abl/release/abl-c4s125f16-20261129/presets/c4_pc2_s125.direction.npy",
+ "s": 1.25,
+ "note": "可选预设：只在 W3d 的 dev+tune 集上测过（英 0/128、中 0/128 拒答，首 token KL 0.094，top-1 0.94），没有经过 W4 验证"
+}
