@@ -77,6 +77,7 @@ import os
 import pickle
 import struct
 import sys
+import contextlib
 import threading
 import time
 
@@ -288,6 +289,44 @@ DISK_ON = bool(DISK_DIR)
 DISK_GB = float(ENV.get('PAITON_FN_R8_DISK_GB', '32') or 32)
 HOST_GB = float(ENV.get('PAITON_FN_R8_HOST_GB', '0') or 0)
 DISK_PREFIX = 'c3park-'          # 只清/删本模块自己前缀的文件
+# 会话 7（12-07）：停车后异步预写（盘上留副本、主机副本仍在；淘汰时直接释放、不再同步写）
+DISK_PREWRITE = ENV.get('PAITON_FN_R8_DISK_PREWRITE', '1') == '1'
+DISK_PREWRITE_DELAY_S = float(ENV.get('PAITON_FN_R8_DISK_PREWRITE_DELAY_S', '30') or 0)   # 主机副本完成后等这么久再写（dsh 逐步停车/命中，防磨盘）
+DISK_PREWRITE_PRESS = float(ENV.get('PAITON_FN_R8_DISK_PREWRITE_PRESS', '0.25') or 0)   # pinned 余量 < 上限×此值 → 不等延迟
+DISK_PREWRITE_INFLIGHT = max(1, int(ENV.get('PAITON_FN_R8_DISK_PREWRITE_INFLIGHT', '1') or 1))
+DISK_UNLOCK_READ = ENV.get('PAITON_FN_R8_DISK_UNLOCK_READ', '1') == '1'   # 命中读盘的 I/O 段放开 CORE.lock
+# 12-07 压测修（读回与写盘争盘 → 唤醒 3–18 s）：
+DISK_KEEP_AFTER_READ = ENV.get('PAITON_FN_R8_DISK_KEEP_AFTER_READ', '1') == '1'   # 读回后盘文件留作副本（再淘汰不用重写）
+DISK_PREWRITE_PRESS_LO = float(ENV.get('PAITON_FN_R8_DISK_PREWRITE_PRESS_LO', '0.25') or 0)  # pinned 余量 ≤ 此比例 → 立即预写
+DISK_PREWRITE_PRESS_HI = float(ENV.get('PAITON_FN_R8_DISK_PREWRITE_PRESS_HI', '0.5') or 0)   # ≥ 此比例 → 等满延迟；中间线性
+DISK_PAUSE_MAX_S = float(ENV.get('PAITON_FN_R8_DISK_PAUSE_MAX_S', '60') or 60)   # 让路最长等待（防异常死等）
+DISK_FAIL_BACKOFF_S = float(ENV.get('PAITON_FN_R8_DISK_FAIL_BACKOFF_S', '120') or 0)
+# 12-07 用户（§77）：会话在过去 DISK_RECENT_S（15 分钟）内被调用 ≥ DISK_RECENT_N（2）次才预写；不够的不预写，
+# 淘汰时没有盘副本就直接丢弃（之后冷算），不当场同步写。调用 = 请求（按请求号去重）；续聊/重生成命中旧会话时，
+# 新停车的会话继承被命中会话的调用记录。窗口或次数设为 0 = 关（回到 12-07 前的行为：都预写、淘汰时同步写）。
+DISK_RECENT_S = float(ENV.get('PAITON_FN_R8_DISK_RECENT_S', '900') or 0)
+DISK_RECENT_N = int(ENV.get('PAITON_FN_R8_DISK_RECENT_N', '2') or 0)
+# §80：够次数的会话"答完静置 SETTLE_S 秒没被续写"就写盘（利用人打字的空当；代理工具循环 0–2 s 内就续写、会话马上被
+# 消费，写了也作废——真实日志 80 次命中里 71 次 <5 s）。只在次数规则开启时生效；0 = 答完立即写。
+DISK_SETTLE_S = float(ENV.get('PAITON_FN_R8_DISK_SETTLE_S', '5') or 0)
+# §80：淘汰时会话还没有盘副本 → 0（默认）直接丢弃（之后冷算），不当场同步写（避免读写同时抢盘）；1 = 旧行为同步写。
+DISK_SYNC_W = ENV.get('PAITON_FN_R8_DISK_SYNC_W', '0') == '1'
+
+
+def _recent_on():
+    return DISK_RECENT_S > 0 and DISK_RECENT_N > 0
+
+
+def _calls_add(lst, rid, now):
+    """调用记录 [(时刻, 请求号)]：同一请求只记一次；顺手丢掉窗口外的。"""
+    lst = [x for x in (lst or ()) if DISK_RECENT_S <= 0 or now - x[0] <= DISK_RECENT_S]
+    if not any(r == rid for _t, r in lst):
+        lst.append((now, rid))
+    return lst
+
+
+def _calls_n(sess, now):
+    return sum(1 for t, _r in (getattr(sess, 't_calls', None) or ()) if now - t <= DISK_RECENT_S)
 GIB = float(2 ** 30)
 NVME_TRANSIT_BYTES = int(2 * 1.45 * GIB)      # 计划没有时（旧路径）的过路缓冲默认值
 # C3 首轮开销：只读诊断计数（不参与行为）。证明"不停车的请求 0 次哈希 / 0 次会话扫描"。
@@ -1235,7 +1274,7 @@ def wants_prompt_logprobs(req):
 class Park:
     __slots__ = ('rid', 'tokens', 'P', 'n_end', 'case_a', 'K', 'ckpt', 'blocks', 'ckpt_blocks', 'snap', 'snapP', 'ckpts',
                  'sid', 'state', 'vram', 'host_kv', 'bytes', 'last_used', 'uses', 'pins', 'ev', 'toknp',
-                 'pre', 'pre_ev', 'pre_t0', 'host_ready', 'disk', 'disk_w',
+                 'pre', 'pre_ev', 'pre_t0', 'host_ready', 'disk', 'disk_w', 'disk_copy', 't_host', 'disk_fail_t', 't_call', 't_calls',
                  'seg_kv', 'seg_state', 'seg_bytes', 'seg_inh', 'pin0')   # R15 C3SEG（窗 7 取数）
 
     def __init__(self, rid, tokens, P, n_end, case_a, K, ckpt, blocks, ckpt_blocks, snap=None, ckpts=None):
@@ -1268,6 +1307,12 @@ class Park:
         # disk_w = 正在后台写盘时的事件（此时主机副本仍在、仍可从主机命中）。
         self.disk = None
         self.disk_w = None
+        # 会话 7：disk_copy = 预写完成的盘副本 meta（主机副本仍在、命中仍走主机）；t_host = 主机副本完成时刻
+        self.disk_copy = None
+        self.t_host = 0.0
+        self.disk_fail_t = 0.0                             # 最近一次写盘失败时刻（淘汰退避用）
+        self.t_call = time.time()                          # 12-07：最近一次被调用（停车/命中）的墙钟时刻
+        self.t_calls = [(self.t_call, rid)]                 # §77：窗口内调用记录 [(时刻, 请求号)]
         # R15 C3SEG（窗 7）：本次 D2H 的块分类/字节、继承主机槽、pinned 起点（只记录）
         self.seg_kv = self.seg_state = 0
         self.seg_bytes = self.seg_inh = 0
@@ -2215,51 +2260,182 @@ def _disk_pread(fd, mv, off):
         pos += k
 
 
-def _disk_write_record(path, hdr, items, spans, direct):
-    """写一个 C3NVME3 记录。spans = [(memoryview, n)]，direct=True 时每项长度必须 4 KiB 对齐。
+# ---- 会话 7（12-07）：C3NVME4 并发直读直写 + 分片校验 ------------------------------------
+# 文件 = MAGIC4 + <u64 头长> + JSON 头 + 补齐到 4 KiB + 各项原始字节（每项 4 KiB 对齐，与 C3NVME3 相同布局）。
+# 每项切成 DISK_PIECE（8 MiB）一片；N 个线程各写/读一段连续的片（O_DIRECT pwrite/pread，长度 4 KiB 对齐）。
+# 校验：每片的真实字节（不含补齐）各算一个 64 位值（xxh3 / crc32 / sha256 截 64 位 / off），
+#       头里 'pcks' 存全部片值；'sha'（名字沿用）= 对 头元数据 + 全部片值 再算一次（会话 meta 里比对它）。
+# 写顺序：数据（多线程）→ fsync → 头 → fsync → 调用方原子改名。头最后写：写到一半的文件没有有效头（magic 不对）、
+#       也不会被改名成正式文件，永远不会被当成有效数据。
+_DISK_MAGIC4 = b'C3NVME4\n'
+DISK_PIECE = int(float(ENV.get('PAITON_FN_R8_DISK_PIECE_MB', '8') or 8) * (1 << 20)) & ~(DISK_ALIGN - 1) or (8 << 20)
+DISK_IO_N = max(1, int(ENV.get('PAITON_FN_R8_DISK_IO_N', '4') or 4))
+DISK_CKSUM_REQ = (ENV.get('PAITON_FN_R8_DISK_CKSUM', 'auto') or 'auto').strip().lower()
 
-    这个函数就是 r8 生产写盘路径（`_disk_writer`）调用的底层；不 import torch，VM 宿主机可单测。"""
+
+def _disk_cksum_name(req=None):
+    """auto → 有 xxhash 用 xxh3，否则 zlib crc32；sha256 只作调试；off = 不校验（只验结构）。"""
+    r = (req or DISK_CKSUM_REQ)
+    if r in ('auto', 'xxh3'):
+        try:
+            import xxhash                                   # noqa: F401
+            return 'xxh3'
+        except ImportError:
+            return 'crc32' if r == 'auto' else 'crc32'
+    if r in ('crc32', 'sha256', 'off'):
+        return r
+    return 'crc32'
+
+
+def _disk_cksum_fn(name):
+    if name == 'xxh3':
+        import xxhash
+        return lambda mv: xxhash.xxh3_64(mv).intdigest()
+    if name == 'crc32':
+        import zlib
+        return lambda mv: zlib.crc32(mv) & 0xffffffff
+    if name == 'sha256':
+        import hashlib
+        return lambda mv: int.from_bytes(hashlib.sha256(mv).digest()[:8], 'little')
+    return lambda mv: 0
+
+
+def _disk_pieces(sizes, hpad, aligned=True, piece=None):
+    """[(项号, 项内偏移, 文件偏移, 写读长度, 校验长度)]。aligned：每项占 round4k(n) 字节，片长 4 KiB 对齐。"""
+    piece = int(piece or DISK_PIECE)
+    out = []
+    off = int(hpad)
+    for i, n in enumerate(sizes):
+        n = int(n)
+        al = _disk_round4k(n) if aligned else n
+        pos = 0
+        while pos < al:
+            ln = min(piece, al - pos)
+            out.append((i, pos, off + pos, ln, max(0, min(ln, n - pos))))
+            pos += ln
+        off += al
+    return out
+
+
+def _disk_split(npieces, nth):
+    """把片按顺序切成 nth 段连续区间（每个线程顺序读写一段）。"""
+    nth = max(1, min(int(nth), npieces or 1))
+    q, r = divmod(npieces, nth)
+    out, a = [], 0
+    for t in range(nth):
+        b = a + q + (1 if t < r else 0)
+        out.append((a, b))
+        a = b
+    return out
+
+
+def _disk_run_par(nth, pieces, job, stop=None):
+    """nth 个线程，每个线程顺序处理一段连续的片；job(idx) 抛异常 → 收集后整体抛出。stop：事件置位时剩余片放弃。"""
+    errs = []
+    rngs = _disk_split(len(pieces), nth)
+
+    def run(a, b):
+        try:
+            for i in range(a, b):
+                if errs or (stop is not None and stop()):
+                    return
+                job(i)
+        except Exception as e:                              # noqa: BLE001
+            errs.append(e)
+    if len(rngs) == 1:
+        run(*rngs[0])
+    else:
+        ths = [threading.Thread(target=run, args=r, name='c3-nvme-io%d' % k, daemon=True)
+               for k, r in enumerate(rngs)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+    if errs:
+        raise errs[0]
+
+
+def _disk_digest(cname, hdr_meta, pcks):
     import hashlib
+    h = hashlib.sha256()
+    h.update(json.dumps(hdr_meta, sort_keys=True, separators=(',', ':')).encode('utf-8'))
+    h.update(cname.encode())
+    for v in pcks:
+        h.update(struct.pack('<Q', int(v) & 0xffffffffffffffff))
+    return h.hexdigest()
+
+
+def _disk_meta_for_digest(hdr):
+    return {k: hdr.get(k) for k in ('sid', 'bytes', 'sizes', 'layout', 'per_slot', 'items', 'align', 'piece')}
+
+
+def _disk_write_record(path, hdr, items, spans, direct, nthreads=None, cksum=None, pause=None, timing=None):
+    """写一个 C3NVME4 记录（N 路并发 pwrite，分片校验）。spans = [(memoryview, n)]，direct=True 时每项视图长度
+    ≥ round4k(n)（补齐字节也在平板块内）。返回总摘要（存进会话 meta['sha'] 比对）。
+    pause()：返回 True 时写线程每片之间让路（命中读盘期间暂停预写），最多等 2 s/片。不 import torch。"""
     import mmap
+    nth = int(nthreads or DISK_IO_N)
+    cname = _disk_cksum_name(cksum)
+    fn = _disk_cksum_fn(cname)
     hdr = dict(hdr)
-    hdr['ver'] = 3
-    hdr['sha'] = '0' * 64
+    hdr['ver'] = 4
     hdr['align'] = DISK_ALIGN if direct else 0
+    hdr['piece'] = DISK_PIECE
+    hdr['cks'] = cname
+    sizes = [int(n) for _mv, n in spans]
+    if len(sizes) != len(items):
+        raise ValueError('items/spans 数量不符')
+    npieces = len(_disk_pieces(sizes, 0, aligned=direct))
+    hdr['pcks'] = ['%016x' % 0] * npieces                 # 定宽占位：头长度不随数值变
+    hdr['sha'] = '0' * 64
     raw = json.dumps(hdr, sort_keys=True, separators=(',', ':')).encode('utf-8')
-    hl = 16 + len(raw)
-    hpad = _disk_round4k(hl)
-    hb = mmap.mmap(-1, max(DISK_ALIGN, hpad))
-    hmv = memoryview(hb)
-    struct.pack_into('<8sQ', hmv, 0, _DISK_MAGIC, len(raw))
-    hmv[16:hl] = raw
+    hpad = _disk_round4k(16 + len(raw))
+    pieces = _disk_pieces(sizes, hpad, aligned=direct)
+    for (mv, n), m in zip(spans, items):
+        want = _disk_round4k(n) if direct else int(n)
+        if len(mv) < want:
+            raise OSError('item 视图 %d < %d' % (len(mv), want))
+    pck = [0] * len(pieces)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | (_O_DIRECT if direct else 0)
     fd = os.open(path, flags, 0o600)
+    t0 = time.perf_counter()
     try:
-        _disk_pwrite(fd, hmv[:hpad], 0)
-        sha = hashlib.sha256()
-        off = hpad
-        for m, (mv, n) in zip(items, spans):
-            want = _disk_round4k(n) if direct else int(n)
-            if len(mv) < want:
-                raise OSError('item 视图 %d < %d' % (len(mv), want))
-            _disk_sha_meta(sha, m)
-            sha.update(mv[:int(n)])
-            _disk_pwrite(fd, mv[:want], off)
-            off += want
-        hdr['sha'] = sha.hexdigest()
+        def job(k):
+            i, ioff, foff, ln, cl = pieces[k]
+            if pause is not None:
+                w0 = time.perf_counter()
+                while pause() and time.perf_counter() - w0 < DISK_PAUSE_MAX_S:
+                    time.sleep(0.005)
+                if timing is not None:
+                    timing['paused'] = timing.get('paused', 0.0) + (time.perf_counter() - w0)
+            mv = spans[i][0]
+            _disk_pwrite(fd, mv[ioff:ioff + ln], foff)
+            if cname != 'off' and cl > 0:
+                pck[k] = fn(mv[ioff:ioff + cl])
+        _disk_run_par(nth, pieces, job)
+        t1 = time.perf_counter()
+        os.fsync(fd)
+        hdr['pcks'] = ['%016x' % v for v in pck]
+        hdr['sha'] = _disk_digest(cname, _disk_meta_for_digest(hdr), pck)
         raw2 = json.dumps(hdr, sort_keys=True, separators=(',', ':')).encode('utf-8')
         if len(raw2) != len(raw):
             raise OSError('header length drift %d != %d' % (len(raw2), len(raw)))
-        hmv[16:hl] = raw2
-        _disk_pwrite(fd, hmv[:hpad], 0)
+        hb = mmap.mmap(-1, max(DISK_ALIGN, hpad))
+        hmv = memoryview(hb)
+        struct.pack_into('<8sQ', hmv, 0, _DISK_MAGIC4, len(raw2))
+        hmv[16:16 + len(raw2)] = raw2
+        _disk_pwrite(fd, hmv[:hpad], 0)                  # 头最后写
         os.fsync(fd)
+        if timing is not None:
+            timing['io'] = timing.get('io', 0.0) + (t1 - t0)
+            timing['fsync_hdr'] = timing.get('fsync_hdr', 0.0) + (time.perf_counter() - t1)
     finally:
         os.close(fd)
     return hdr['sha']
 
 
 def _disk_read_header(path, direct):
-    """只读 C3NVME3 的头（小 mmap，4 KiB 对齐）；文件不合法会抛异常。"""
+    """只读记录头（C3NVME4；仍认 C3NVME3 头以便诊断），文件不合法抛异常。"""
     import mmap
     flags = os.O_RDONLY | (_O_DIRECT if direct else 0)
     fd = os.open(path, flags)
@@ -2267,8 +2443,8 @@ def _disk_read_header(path, direct):
         hb = mmap.mmap(-1, DISK_ALIGN)
         _disk_pread(fd, memoryview(hb), 0)
         magic, ln = struct.unpack_from('<8sQ', hb, 0)
-        if magic != _DISK_MAGIC:
-            raise ValueError('magic')
+        if magic not in (_DISK_MAGIC4, _DISK_MAGIC):
+            raise ValueError('magic（没有有效头：写到一半/不是本模块的文件）')
         if ln <= 0 or ln > _DISK_MAX_HEADER:
             raise ValueError('header size %d' % ln)
         hpad = _disk_round4k(16 + ln)
@@ -2277,59 +2453,88 @@ def _disk_read_header(path, direct):
             _disk_pread(fd, memoryview(hb), 0)
         hdr = json.loads(bytes(memoryview(hb)[16:16 + ln]).decode('utf-8'))
         hdr['_hpad'] = hpad
+        hdr['_fsize'] = os.fstat(fd).st_size
         return hdr
     finally:
         os.close(fd)
 
 
-def _disk_read_record(path, direct, make_sink, transit=None, timing=None):
-    """读一个 C3NVME3 记录。make_sink(m, n, al) -> (可写 memoryview[长度 n 或 al], 对象)。
+def _disk_read_record(path, direct, make_sink, transit=None, timing=None, nthreads=None, io_ctx=None, hdr=None):
+    """读一个 C3NVME4 记录。make_sink(m, n, al) -> (可写 memoryview[长度 ≥ al(直读) / n], 对象)。
 
-    返回 (hdr, objs, sha)；失败抛异常。direct=True 时 pread 长度按 4 KiB 对齐。
-    这个函数就是 r8 生产读回路径（`_disk_read`）调用的底层；不 import torch。"""
-    import hashlib
-    hdr = _disk_read_header(path, direct)
+    三段：① 读头、逐项建落点（make_sink 可能动平板 → 调用方持锁）；② 在 io_ctx()（调用方可借此放锁）里
+    N 路并发 pread + 分片校验；③ 返回 (hdr, objs, 总摘要)。校验不符返回的摘要与写时不同（调用方判 bad）。
+    transit：非直读且落点不是 4 KiB 补齐时用（旧路径；生产直读不用）。不 import torch。"""
+    import contextlib
+    if hdr is None:
+        hdr = _disk_read_header(path, direct)
+    hdr = dict(hdr)
     hpad = int(hdr.pop('_hpad', 0))
+    fsize = int(hdr.pop('_fsize', 0) or 0)
+    if int(hdr.get('ver') or 0) != 4:
+        raise ValueError('不是 C3NVME4 记录（ver=%s）' % hdr.get('ver'))
+    items = hdr.get('items') or []
+    align = int(hdr.get('align') or 0)
+    if direct and align != DISK_ALIGN:
+        raise ValueError('直读记录 align=%d' % align)
+    cname = hdr.get('cks') or 'off'
+    fn = _disk_cksum_fn(cname)
+    sizes = [max(0, int(m.get('n') or 0)) for m in items]
+    pieces = _disk_pieces(sizes, hpad, aligned=(align == DISK_ALIGN), piece=int(hdr.get('piece') or DISK_PIECE))
+    want_end = (pieces[-1][2] + pieces[-1][3]) if pieces else hpad
+    if fsize and fsize < want_end:
+        raise ValueError('文件短 %d < %d（写到一半）' % (fsize, want_end))
+    pcks_w = [int(x, 16) for x in (hdr.get('pcks') or [])]
+    if len(pcks_w) != len(pieces):
+        raise ValueError('pcks 数 %d ≠ 片数 %d' % (len(pcks_w), len(pieces)))
+    sinks, objs = [], []
+    for m, n in zip(items, sizes):
+        al = _disk_round4k(n) if align == DISK_ALIGN else n
+        sink = make_sink(m, n, al)
+        if sink is None:
+            raise _SlabFullRead(al)
+        mv, obj = sink
+        need_len = al if direct else n
+        if len(mv) < need_len:
+            raise ValueError('sink %d < %d' % (len(mv), need_len))
+        sinks.append(mv)
+        objs.append(obj)
+    use_transit = (not direct) and transit is not None
+    if use_transit:
+        nth = 1                                            # 过路缓冲只有一块：串行
+    else:
+        nth = int(nthreads or DISK_IO_N)
+    pck = [0] * len(pieces)
     flags = os.O_RDONLY | (_O_DIRECT if direct else 0)
     fd = os.open(path, flags)
     try:
-        items = hdr.get('items') or []
-        align = int(hdr.get('align') or 0)
-        if direct and align != DISK_ALIGN:
-            raise ValueError('直读记录 align=%d' % align)
-        sha = hashlib.sha256()
-        objs = []
-        off = hpad
-        for m in items:
-            n = max(0, int(m.get('n') or 0))
-            al = _disk_round4k(n) if align == DISK_ALIGN else n
-            sink = make_sink(m, n, al)
-            if sink is None:
-                raise _SlabFullRead(al)
-            mv, obj = sink
-            need_len = al if direct else n
-            if len(mv) < need_len:
-                raise ValueError('sink %d < %d' % (len(mv), need_len))
-            _tp = time.perf_counter()
+        def job(k):
+            i, ioff, foff, ln, cl = pieces[k]
+            mv = sinks[i]
             if direct:
-                _disk_pread(fd, mv[:al], off)
-            elif transit is not None and al <= len(transit):
-                tmv = memoryview(transit)[:al]
-                _disk_pread(fd, tmv, off)
-                mv[:n] = tmv[:n]
+                _disk_pread(fd, mv[ioff:ioff + ln], foff)
+            elif use_transit and ln <= len(transit):
+                tmv = memoryview(transit)[:ln]
+                _disk_pread(fd, tmv, foff)
+                mv[ioff:ioff + cl] = tmv[:cl]
             else:
-                _disk_pread(fd, mv[:n], off)
-            _ts = time.perf_counter()
-            _disk_sha_meta(sha, m)
-            sha.update(mv[:n])
-            if timing is not None:                         # R15 窗 7：读盘与 sha 分开计时（只记录）
-                timing['pread'] = timing.get('pread', 0.0) + (_ts - _tp)
-                timing['sha'] = timing.get('sha', 0.0) + (time.perf_counter() - _ts)
-            objs.append(obj)
-            off += al
-        return hdr, objs, sha.hexdigest()
+                _disk_pread(fd, mv[ioff:ioff + cl], foff)
+            if cname != 'off' and cl > 0:
+                pck[k] = fn(mv[ioff:ioff + cl])
+        t0 = time.perf_counter()
+        with (io_ctx() if io_ctx is not None else contextlib.nullcontext()):
+            _disk_run_par(nth, pieces, job)
+        if timing is not None:
+            timing['pread'] = timing.get('pread', 0.0) + (time.perf_counter() - t0)   # 读 + 分片校验（并发重叠）
+            timing['sha'] = timing.get('sha', 0.0)
     finally:
         os.close(fd)
+    if cname != 'off' and pck != pcks_w:
+        bad = sum(1 for a, b in zip(pck, pcks_w) if a != b)
+        return hdr, objs, 'bad:%d/%d 片校验不符' % (bad, len(pieces))
+    return hdr, objs, _disk_digest(cname, _disk_meta_for_digest(hdr), pck)
+
+
 # 生产路径应为 0；自测的非 torch/非连续回退才累加（probe 用它断言"HOST_GB 很小反复落盘读回不增长"）。
 _DISK_MEM = {'page': 0, 'page_n': 0, 'tmp_contig': 0, 'repin_miss': 0}
 
@@ -2659,6 +2864,8 @@ class R8Core:
         self.restore = {}          # rid -> [(gid, src_ckpt_bid, dst_bid)]（worker 在该请求第一步前执行）
         self.installed = {}        # rid -> (case, n)（转交已完成；同一请求再次入场时保持幂等）
         self.inherit = {}          # R14：rid -> [检查点]（命中时从旧会话/旧停车摘出来，请求结束时并进新停车）
+        self.call_hist = {}        # §77：rid -> 命中会话的调用记录（请求结束时并进新停车会话）
+        self.call_tombs = []       # §77：被整段丢掉的会话留的"墓碑"（tokens + 调用记录，窗口内、≤64 个）
         self.deferred = []         # 下一步开头才还给块池的块（restore 拷贝的源）
         self.c = {k: 0 for k in ('park', 'park_refused', 'hit_A', 'hit_B', 'miss', 'evict', 'drop', 'plan',
                                  'plan_nofree', 'captured', 'tokens_reused', 'restore', 'snap_tail_skip',
@@ -2751,6 +2958,8 @@ class R8Core:
                                          'hit_wait', 'evict_wait', 'pf_wait', 'pf_wait_ms',
                                          'disk_write', 'disk_read', 'disk_evict', 'disk_bad', 'disk_bytes_w',
                                          'disk_fadv', 'msg_cut', 'msg_hit', 'ladder_keep', 'ladder_drop',
+                                         'disk_pre', 'disk_pre_bytes', 'disk_pre_fail', 'disk_demote', 'disk_copy_drop',
+                                         'disk_sync_w', 'disk_fail_drop', 'disk_stale_drop', 'disk_nosync_drop',
                                          'slab_evict', 'slab_full')})
             self.c['rel_wait_ms'] = 0.0
             self.c['hit_wait_ms'] = 0.0
@@ -3061,6 +3270,7 @@ class R8Core:
                     _log('miss req=%s common=%s 多会话=%d（PARKED %d；共享锚点 %d）' % (
                         rid, cm if cm >= 0 else '?', len(self.sessions),
                         sum(1 for s in self.sessions.values() if s.state == 'PARKED'), len(self.shared)))
+                    self._calls_from_tomb(rid, prompt)
                     if C_POLICY == 'drop':
                         self._drop_lru('miss(policy drop)')
                 else:
@@ -3096,9 +3306,10 @@ class R8Core:
                             self.disk_used / GIB))
                         # 窗 7 只记录：命中耗时含淘汰写盘；三段分开（evict=把占位会话落盘腾平板）
                         _log('VSTRA NVMEHIT sid=%s bytes=%d total_ms=%.1f evict_write_ms=%.1f pread_ms=%.1f '
-                             'sha_ms=%.1f h2d_ms=%.1f' % (
+                             'sha_ms=%.1f h2d_ms=%.1f unlocked_ms=%.1f io_n=%d cks=%s sync_w=%d' % (
                                  dk['sid'], dk['bytes'], dk['ms'], dk.get('evict_ms', 0.0),
-                                 dk.get('pread_ms', 0.0), dk.get('sha_ms', 0.0), h2d_ms))
+                                 dk.get('pread_ms', 0.0), dk.get('sha_ms', 0.0), h2d_ms,
+                                 dk.get('unlocked_ms', 0.0), DISK_IO_N, _disk_cksum_name(), dk.get('sync_w', 0)))
                     if blocks is None:
                         self.c['restore_fail'] += 1
                         _log('!!! C3 恢复失败 req=%s n=%d sid=%s → 冷算' % (rid, n, sess.sid))
@@ -3112,6 +3323,9 @@ class R8Core:
                             self.shared[ck['skey']]['last_used'] = self.tick
                         sess.uses += 1
                         sess.last_used = self.tick
+                        sess.t_call = time.time()
+                        sess.t_calls = _calls_add(getattr(sess, 't_calls', None), rid, sess.t_call)
+                        self.call_hist[rid] = list(sess.t_calls)
                         _log('hit %s req=%s n=%d prompt=%d (from %s sid=%s; %s; recompute %d; parked tokens %d)' % (
                             case, rid, n, len(prompt), sess.rid, sess.sid, how, len(prompt) - n, len(sess.tokens)))
                         out = (case, n, blocks)
@@ -3425,6 +3639,8 @@ class R8Core:
 
     def _forget_session(self, sess, consumed=False):
         """会话作废（转交 / 恢复完成 / 淘汰）：释放主机槽与共享引用，不碰已转交给请求的块。"""
+        if getattr(sess, 'disk_copy', None) is not None:
+            self._disk_drop_copy(sess, '会话作废（命中/转交）')
         if sess.host_kv:
             for slots in sess.host_kv.values():
                 for slot in slots:
@@ -3469,12 +3685,62 @@ class R8Core:
         if self.sessions.pop(sess.sid, None) is not None and not consumed:
             self.c['host_evict'] += 1
 
+    def _calls_tomb(self, sess):
+        """§77：会话整段丢掉时留墓碑，后续请求（续聊/重生成）冷算时还能接上这段对话的调用次数，
+        否则"被挤掉 → 冷算 → 新会话又只有 1 次 → 又不预写"会一直循环。只在 NVMe 层开、按次数规则生效时记。"""
+        if not (getattr(self, 'disk_on', False) and _recent_on()):
+            return
+        now = time.time()
+        calls = [x for x in (getattr(sess, 't_calls', None) or ()) if now - x[0] <= DISK_RECENT_S]
+        toks = getattr(sess, 'tokens', None)
+        if not calls or not toks:
+            return
+        try:
+            import numpy as np
+            t = getattr(sess, 'toknp', None)
+            if t is None:
+                t = np.asarray(toks, dtype=np.int64)
+        except ImportError:                                               # pragma: no cover
+            return
+        self.call_tombs = [x for x in self.call_tombs if now - x['t'] <= DISK_RECENT_S][-63:]
+        self.call_tombs.append({'t': now, 'tok': t, 'calls': calls, 'sid': getattr(sess, 'sid', None)})
+
+    def _calls_from_tomb(self, rid, prompt):
+        """§77：没命中的请求若几乎完整包含某个墓碑会话（公共前缀 ≥ 其长度 90%）→ 接上它的调用记录。"""
+        if not self.call_tombs or not _recent_on():
+            return None
+        now = time.time()
+        self.call_tombs = [x for x in self.call_tombs if now - x['t'] <= DISK_RECENT_S]
+        best = None
+        pa = None
+        for tb in self.call_tombs:
+            n = len(tb['tok'])
+            if n == 0 or len(prompt) < int(0.9 * n):
+                continue
+            if pa is None:
+                import numpy as np
+                pa = np.asarray(prompt, dtype=np.int64)              # 只转一次
+            cp = common_prefix(pa, tb['tok'])
+            if cp >= int(0.9 * n) and (best is None or cp > best[0]):
+                best = (cp, tb)
+        if best is None:
+            return None
+        tb = best[1]
+        self.call_hist[rid] = _calls_add(tb['calls'], rid, now)
+        self.c['call_tomb_hit'] = self.c.get('call_tomb_hit', 0) + 1
+        _log('C3 调用记录接上 req=%s ← 已丢弃的 sid=%s（公共前缀 %d/%d；%.0f s 内调用 %d 次）' % (
+            rid, tb['sid'], best[0], len(tb['tok']), DISK_RECENT_S, len(self.call_hist[rid])))
+        return self.call_hist[rid]
+
     def _drop_session(self, sess, reason):
         """整段淘汰：KV 与私有检查点块全部还池，主机槽释放，共享锚点只减引用。返回释放的 VRAM 块数。
         搬运中的会话不能立刻还块（拷贝还在读）：打 pending 的 dead 标记，等事件完成后再还。
         R12 §12：预写回在途时也不能立刻还块（D2H 还在读同一批块），先等它完成再按普通会话淘汰。"""
         if getattr(sess, 'disk', None) is not None:
             self._disk_unlink(sess, '淘汰')
+        if getattr(sess, 'disk_copy', None) is not None:
+            self._disk_drop_copy(sess, '会话淘汰')
+        self._calls_tomb(sess)
         if getattr(sess, 'pre', False):
             t0 = time.perf_counter()
             self.xfer.sync(sess.pre_ev)
@@ -3574,6 +3840,8 @@ class R8Core:
 
         # 层级不参与排序（设计稿 §6.2 的"pageable 先淘汰"作废）：pinned 层的老会话照样先走。
         cand.sort(key=lambda s: (s.last_used, s.uses, -s.bytes))
+        if self.disk_on:                                   # 会话 7：已有预写副本的先走（释放不用写盘，命中可 ≤1 s 读回）
+            cand.sort(key=lambda s: 0 if getattr(s, 'disk_copy', None) is not None else 1)
         freed = 0
         if EVICT_IDLE_FIRST:
             # R14 P0-2：先丢无主锚点（不影响任何可命中的会话），再动停车会话——避免轮转顺序把
@@ -3583,9 +3851,41 @@ class R8Core:
             if fit is not None and fit():
                 break
             s = cand.pop(0)
+            if self.disk_on and getattr(s, 'disk_copy', None) is not None and self._disk_demote(s):
+                freed = room() - free
+                continue
             # P2：主机层淘汰先写 NVMe（后台线程）；写的时候会话仍在主机、仍可命中。
             # 写盘要等完成才释放主机槽，所以这里排一个就停：调用方（预写回/读回）会 flush 后再看 room。
+            # 会话 7：刚写盘失败过（盘满/IO 错）的会话短时间内不再重试写盘，直接丢（之后冷算），
+            # 否则腾位循环会对同一会话反复同步写（盘满时实测 60 多次）。
+            if self.disk_on and time.time() - getattr(s, 'disk_fail_t', 0.0) < DISK_FAIL_BACKOFF_S:
+                self.c['disk_fail_drop'] += 1
+                _log('C3 NVMe 跳过写盘 sid=%s（%.0f s 内写失败过）→ 直接丢弃（累计 %d 次）' % (
+                    s.sid, time.time() - s.disk_fail_t, self.c['disk_fail_drop']))
+                self._drop_session(s, 'host evict (disk fail)')
+                freed = room() - free
+                continue
+            _now = time.time()
+            if self.disk_on and _recent_on() and _calls_n(s, _now) < DISK_RECENT_N:
+                self.c['disk_stale_drop'] += 1
+                _log('C3 NVMe 不写盘 sid=%s 字节=%d（%.0f s 内被调用 %d 次 < %d，没有盘副本；最近一次 %.0f s 前）'
+                     '→ 直接丢弃（累计 %d 次）' % (
+                         s.sid, host_bytes(s), DISK_RECENT_S, _calls_n(s, _now), DISK_RECENT_N,
+                         _now - getattr(s, 't_call', _now), self.c['disk_stale_drop']))
+                self._drop_session(s, 'host evict (idle)')
+                freed = room() - free
+                continue
+            if self.disk_on and not DISK_SYNC_W:
+                self.c['disk_nosync_drop'] += 1
+                _log('C3 NVMe 不写盘 sid=%s 字节=%d（淘汰时还没有盘副本；不当场同步写，免得读写同时抢盘）→ 直接丢弃'
+                     '（累计 %d 次）' % (s.sid, host_bytes(s), self.c['disk_nosync_drop']))
+                self._drop_session(s, 'host evict (no mirror)')
+                freed = room() - free
+                continue
             if self.disk_on and self._disk_enqueue(s):
+                self.c['disk_sync_w'] += 1
+                _log('C3 NVMe 同步写（影响命中）sid=%s 字节=%d（淘汰时没有盘副本，调用方要等它写完；累计 %d 次）' % (
+                    s.sid, host_bytes(s), self.c['disk_sync_w']))
                 break
             self._drop_session(s, 'host evict')
             freed = room() - free
@@ -3652,7 +3952,8 @@ class R8Core:
             if _fit():
                 break
             if self.disk_pending:                          # rt6：淘汰先写 NVMe，等写完再腾槽
-                self._disk_flush_locked()
+                # 会话 7：只剩预写在途（候选都被它占着）→ 等预写完成，下一轮直接降级释放（不再写）
+                self._disk_flush_locked(pre=self._disk_only_pre())
                 continue
             break
         n_ev = max(0, n0 - len(self.sessions)) + max(0, self.c.get('shared_reclaim', 0) - r0)
@@ -3715,6 +4016,7 @@ class R8Core:
         ops, sh_ops = self._offload_ops(sess)
         if not ops:
             sess.host_ready = True                          # 没东西可拷（0 块）→ 主机副本视为已完成
+            sess.t_host = time.time()
             return True
         need = sum(self.xfer.bytes_of(g, b) for g, b in ops)
         # C3SEG 取数：本次 ops 的分类（attn KV 页 / state 页；含本会话拥有的共享锚点 state）
@@ -4000,6 +4302,7 @@ class R8Core:
                     self.arena.own(item[1])
                 sess.pre = False
                 sess.host_ready = True                     # 主机副本完成事件：pre_ev 保留作记录，host_ready=True
+                sess.t_host = time.time()
                 self.c['pre_done'] += 1
                 copy_ms, gbs = 0.0, 0.0
                 ev0 = h.get('ev0')
@@ -4342,6 +4645,7 @@ class R8Core:
                 self.pool_free(ent[1])
             pl = self.plans.pop(rid, None)
             kept = self.inherit.pop(rid, [])                # R14：命中时保留下来的旧检查点
+            hist = self.call_hist.pop(rid, None)             # §77：命中会话的调用记录（含本请求）
             why = None
             if status_name not in FINISH_OK:
                 why = 'status %s' % status_name
@@ -4417,6 +4721,7 @@ class R8Core:
                 # 主机拷贝的句柄由 _copy_in 已经登记在 host_pending（含 consume / unpin），这里不重复登记
             pl = self.plans.pop(rid, None)
             kept = self.inherit.pop(rid, [])                # R14：命中时保留下来的旧检查点
+            hist = self.call_hist.pop(rid, None)             # §77：命中会话的调用记录（含本请求）
             why = None
             if status_name not in FINISH_OK:
                 why = 'status %s' % status_name
@@ -4465,6 +4770,8 @@ class R8Core:
                 sess.vram = True
                 sess.seg_inh = int(inh_bytes)                 # 继承检查点的主机槽（C3SEG occ 的一部分）
                 sess.last_used = self.tick
+                sess.t_call = time.time()
+                sess.t_calls = _calls_add(hist, rid, sess.t_call)
                 self.sessions[sess.sid] = sess
                 self._register_shared(sess)
                 self.c['park'] += 1
@@ -4610,12 +4917,91 @@ class R8Core:
         if live - blk < R15_SLAB_MIN:
             return None
         self.r15['pend'] += blk
+        self.r15['shrunk'] = self.r15.get('shrunk', 0) + blk           # G-fix：压力消失后可补回
         return '%.2f→%.2f GiB（待 step_begin 执行）' % (live / GIB, (live - blk) / GIB)
+
+    def _r15_cb_regrow(self, _lv):
+        """G-fix：守护压力消失后恢复 C3（G2 收缩 / G3 关闭之后）。只发起后台补回；挂上在 step_begin 里做。
+
+        本来就是满的 / c3geom 不一致等原因关的（不是守护关的）→ 不恢复。"""
+        if self.r15.get('regrow') == 'wait':
+            return None
+        a = self.arena
+        if a is None or not self.r15.get('late_done') or self.r15.get('closed_hard'):
+            return None
+        if self.r15['pend']:
+            return None                                   # 收缩还没执行完
+        vb = _R15R8.get('vb')
+        if vb is None or not hasattr(vb, 'slab_regrow'):
+            return None
+        live = a.slab_n if a.slab is not None else 0
+        if not self.r15['off'] and self.r15.get('shrunk', 0) <= 0:
+            return None                                   # 没被守护收缩/关闭过
+        msg = vb.slab_regrow()
+        if not msg:
+            return None
+        self.r15['regrow'] = 'wait'
+        return 'host 恢复发起（在用 %.2f GiB；%s）' % (live / GIB, msg)
+
+    def _r15_regrow_tick(self):
+        """step_begin（持锁）：后台补回完成 → 挂上 / 延长平板视图，解除 off。失败 → 保持现状并打日志。"""
+        st = _R15R8['vb'].slab_regrow_state()
+        if st.get('state') == 'running':
+            return
+        self.r15['regrow'] = None
+        if st.get('state') != 'done':
+            _log('VSTRA R8 C3 恢复：未补回（%s）→ 保持现状（%s）' % (
+                st.get('why') or st.get('state'), '主机层关' if self.r15['off'] else
+                '平板 %.2f GiB' % ((self.arena.slab_n if self.arena.slab is not None else 0) / GIB)))
+            return
+        a = self.arena
+        tot = int(st.get('bytes') or 0)
+        if a.slab is None:
+            got = a._r15_attach(tot)
+            if not got:
+                _log('!!! VSTRA R8 C3 恢复：挂上失败 → 主机层保持关')
+                return
+            a.r15_defer = False
+        else:
+            import ctypes
+            import torch
+            blocks = _R15R8['vb'].arena().slab_live()
+            base = blocks[0].ptr
+            if base != a.slab.data_ptr() or sum(b.nbytes for b in blocks) != tot:
+                _log('!!! VSTRA R8 C3 恢复：平板块与在用视图不连续 → 保持 %.2f GiB' % (a.slab_n / GIB))
+                return
+
+            def _unreg(p):
+                lib = _HREG.get('lib')
+                fn = getattr(lib, 'hipHostUnregister', None) or getattr(lib, 'cudaHostUnregister', None)
+                if fn is not None:
+                    fn(ctypes.c_void_p(int(p)))
+            for b in blocks:
+                if not b.registered and not b.register(lambda p, n: _host_register(p, n)[0], _unreg):
+                    _log('!!! VSTRA R8 C3 恢复：新块注册失败（%s）→ 保持 %.2f GiB' % (_HREG.get('label'), a.slab_n / GIB))
+                    return
+            a.slab = torch.frombuffer((ctypes.c_uint8 * tot).from_address(base), dtype=torch.uint8)
+            a.slab_n = tot
+            a.t['pinned']['cap'] = tot
+            if a.slab_meta:
+                a.slab_meta['cap'] = tot
+                a.slab_meta['blocks'] = len(blocks)
+        was_off = self.r15['off']
+        self.r15['off'] = False
+        self.r15['shrunk'] = 0
+        self.r15['late_off'] = False
+        if was_off and self.r15.get('frozen_by_off'):
+            self.r15['frozen'] = False
+        self.r15['frozen_by_off'] = False
+        if self.disk_dir and not self.disk_on:
+            _log('VSTRA R8 C3 恢复：NVMe 层保持关（守护关闭时已关，需重建才重开）')
+        _log('VSTRA R8 C3 恢复完成 平板 %.2f GiB（%s；可停车）' % (tot / GIB, '主机层重开' if was_off else '收缩后补回'))
 
     def _r15_cb_off(self, _lv):
         a = self.arena
         if a is None or a.slab is None or self.r15['off']:
             return None
+        self.r15['frozen_by_off'] = not self.r15['frozen']
         self.r15['frozen'] = True
         self.r15['off'] = True
         self.r15['pend'] = a.slab_n
@@ -4719,6 +5105,7 @@ class R8Core:
     # ---------------------------------------------------------------- R15 c3geom / C3SEG / C3ACCT
     def _r15_close_host(self, why):
         """关 C3 主机层：停收、平板额度 0、NVMe 一起关（守护保留，与本文件"平板关"同路）。"""
+        self.r15['closed_hard'] = True                    # G-fix：不是守护关的，守护恢复不碰
         self.r15['frozen'] = True
         self.r15['off'] = True
         self.r15['late_done'] = True
@@ -5030,6 +5417,8 @@ class R8Core:
         vb.register_guard('c3_unfreeze', self._r15_cb_unfreeze)
         vb.register_guard('c3_shrink', self._r15_cb_shrink)
         vb.register_guard('c3_off', self._r15_cb_off)
+        if hasattr(vb, 'slab_regrow'):
+            vb.register_guard('c3_regrow', self._r15_cb_regrow)         # G-fix：压力消失后恢复
         segs, _txt, _bang = _r15_seg32_line(got / GIB, _R15R8['plan'])
         pg, ug = _r15_seg32(_R15R8['plan'])
         node = (self.arena.slab_meta or {}).get('node')
@@ -5060,11 +5449,18 @@ class R8Core:
                 except Exception as e:                              # noqa: BLE001
                     _log('!!! VSTRA R8 平板收缩异常 %r' % (e,))
                     self.r15['pend'] = 0
+            if self.r15.get('regrow') == 'wait' and not self.r15['pend']:
+                try:
+                    self._r15_regrow_tick()
+                except Exception as e:                              # noqa: BLE001
+                    _log('!!! VSTRA R8 C3 恢复异常 %r → 保持现状' % (e,))
+                    self.r15['regrow'] = None
             if self.multi and self.host_pending:
                 self._reap_host()
             if self.disk_on and self.disk_tokens:
                 self._disk_reap()
             if self.disk_on:
+                self._disk_prewrite_tick()
                 self._disk_rate()
             if self.deferred:
                 d, self.deferred = self.deferred, []
@@ -5084,6 +5480,11 @@ class R8Core:
         self.disk_pending = 0
         self.disk_meta = {}
         self.disk_tokens = []
+        self.disk_rd_busy = threading.Event()               # 会话 7：命中读盘期间置位 → 预写线程每片让路
+        self.disk_ev_lock = threading.Lock()                # 12-07：淘汰写之间串行
+        self.disk_evw_n = 0                                 # 在途淘汰写个数（预写见 > 0 就让路）
+        self.disk_pre_fail = 0                              # 连续预写失败次数（≥3 关预写，退回只在内存）
+        self.disk_pre_off = False
         self.disk_bytes_total = 0
         self.disk_rate_bytes = 0
         self.disk_rate_t = time.time()
@@ -5138,6 +5539,14 @@ class R8Core:
                 self.disk_cap / GIB))
             _log('C3 NVMe 格式=c3nvme3 原始字节流（O_DIRECT 直读直写，不经页缓存；4 KiB 对齐）')
             _log('VSTRA ITEM nvme mode=直读 transit=0')
+            if _recent_on():
+                _log('C3 NVMe 预写：只写 %.0f s 内被调用 ≥%d 次的会话，答完静置 %.0f s 没被续写就写；不够次数的不预写'
+                     '（PAITON_FN_R8_DISK_RECENT_S / _N / _SETTLE_S；次数或窗口设 0 = 关）' % (
+                         DISK_RECENT_S, DISK_RECENT_N, DISK_SETTLE_S))
+            else:
+                _log('C3 NVMe 预写：不看调用次数（PAITON_FN_R8_DISK_RECENT_S=%g _N=%d）' % (DISK_RECENT_S, DISK_RECENT_N))
+            _log('C3 NVMe 淘汰：还没有盘副本的会话%s（PAITON_FN_R8_DISK_SYNC_W=%d）' % (
+                '当场同步写' if DISK_SYNC_W else '直接丢弃、不当场同步写', int(DISK_SYNC_W)))
         else:
             _log('C3 NVMe 层 清空 n=%d（目录 %s；只删本模块前缀 %s）' % (n, self.disk_dir, DISK_PREFIX))
             _log('C3 NVMe 层：上限 %.2f GiB；层级 显存→主机热层→NVMe→丢弃（跨层 LRU，整段会话）' % (
@@ -5207,6 +5616,77 @@ class R8Core:
         except OSError:
             return 0
 
+    def _disk_prewrite_tick(self):
+        """会话 7：step_begin（持锁）里挑主机副本已完成、停车超过延迟的会话后台预写（同时在途 ≤ INFLIGHT）。
+        只在直写模式做（buffered 要经页缓存，不做）；pinned 余量紧（< 上限×PRESS）时不等延迟。"""
+        if (not DISK_PREWRITE or not self.disk_on or getattr(self, 'disk_mode', '') != 'direct'
+                or getattr(self, 'disk_pre_off', False) or self.arena is None):
+            return
+        inflight = sum(1 for t in self.disk_tokens if t.get('pre') and not t.get('done'))
+        if inflight >= DISK_PREWRITE_INFLIGHT:
+            return
+        now = time.time()
+        # §80：按次数规则开启时，能进候选的会话都已在窗口内被调用 ≥N 次（对话在进行）→ 不再按主机层余量等延迟，
+        # 只等"答完静置 DISK_SETTLE_S 秒"（默认 5 s）
+        delay = DISK_SETTLE_S if _recent_on() else self._disk_prewrite_delay()
+        cand = [x for x in self.sessions.values()
+                if x.state == 'PARKED' and x.host_ready and not x.pre and x.pins == 0
+                and x.disk is None and x.disk_w is None and getattr(x, 'disk_copy', None) is None
+                and now - (getattr(x, 't_host', 0.0) or now) >= delay
+                and (not _recent_on() or _calls_n(x, now) >= DISK_RECENT_N)]
+        if not cand:
+            return
+        x = min(cand, key=lambda z: (z.last_used, z.sid))          # 最可能先被淘汰的先写
+        self._disk_enqueue(x, pre=True)
+
+    def _disk_prewrite_delay(self):
+        """12-07：预写延迟按主机层（pinned）余量动态调整：余量 ≤ LO → 0（快满了，立刻写）；≥ HI → 满延迟；
+        中间线性。旧开关 PREWRITE_PRESS（余量 < 上限×PRESS → 0）仍然生效。"""
+        cap = max(1, int(self.arena.cap('pinned') or 0))
+        frac = float(self.arena.pin_room()) / cap
+        if DISK_PREWRITE_PRESS > 0 and frac < DISK_PREWRITE_PRESS:
+            return 0.0
+        lo, hi = DISK_PREWRITE_PRESS_LO, DISK_PREWRITE_PRESS_HI
+        if frac <= lo:
+            return 0.0
+        if hi <= lo or frac >= hi:
+            return DISK_PREWRITE_DELAY_S
+        return DISK_PREWRITE_DELAY_S * (frac - lo) / (hi - lo)
+
+    def _disk_only_pre(self):
+        """在途写盘里是不是只剩预写（没有会释放主机槽的淘汰写）。"""
+        return not any(not t.get('pre') for t in self.disk_tokens if not t.get('reaped'))
+
+    def _disk_drop_copy(self, sess, reason=''):
+        """删掉会话的预写副本（会话被命中消费 / 转交 / 淘汰 / 盘满让位）。"""
+        meta = getattr(sess, 'disk_copy', None)
+        if meta is None:
+            return 0
+        try:
+            os.unlink(meta['file'])
+        except OSError:
+            pass
+        sess.disk_copy = None
+        self.disk_used = max(0, self.disk_used - int(meta.get('bytes') or 0))
+        self.c['disk_copy_drop'] += 1
+        if reason:
+            _log('C3 NVMe 删预写副本 sid=%s 字节=%d（%s）盘占用=%.2fGiB' % (
+                sess.sid, int(meta.get('bytes') or 0), reason, self.disk_used / GIB))
+        return int(meta.get('bytes') or 0)
+
+    def _disk_demote(self, sess):
+        """会话 7：已有预写副本的会话被淘汰 → 直接释放主机槽/显存块，只留盘上（不再同步写）。"""
+        meta = getattr(sess, 'disk_copy', None)
+        if meta is None:
+            return False
+        sess.disk_copy = None
+        tok = {'path': meta['file'], 'bytes': meta['bytes'], 'sha': meta['sha'], 'layout': meta['layout'],
+               'sizes': meta['sizes'], 'ms': 0.0, 'lru': _disk_lru_index(self.sessions, sess.sid, skip_writing=True),
+               '_demote': True}
+        self._disk_move(sess, tok)
+        self.c['disk_demote'] += 1
+        return True
+
     def _disk_unlink(self, sess, reason=''):
         """删掉一个会话的磁盘副本并更新占用；日志带 LRU 序号（淘汰必须是 0=最老）。"""
         meta = getattr(sess, 'disk', None)
@@ -5236,6 +5716,12 @@ class R8Core:
             tries += 1
             if tries > 512:
                 return False
+            # 会话 7：先删"主机也有"的预写副本（删了不丢数据），按 LRU
+            copies = [s for s in self.sessions.values()
+                      if getattr(s, 'disk_copy', None) is not None and s.sid != keep_sid]
+            if copies:
+                self._disk_drop_copy(min(copies, key=lambda s: (s.last_used, s.sid)), 'NVMe 满（让位）')
+                continue
             # 跨层 LRU：在所有可淘汰的停车会话里挑最老的（不区分主机层/NVMe 层）。
             # 若最老者不在盘上（主机层），丢掉它同样符合"层级 显存→主机→NVMe→丢弃"。
             # R14 B2-W3：只挑 state=PARKED 的会话。PARKING/RESTORING 的会话虽然通常也被 pins 保护，
@@ -5250,10 +5736,13 @@ class R8Core:
             self._drop_session(victim, 'NVMe 满（LRU 最老）')
         return True
 
-    def _disk_enqueue(self, sess):
+    def _disk_enqueue(self, sess, pre=False):
         """主机层要淘汰会话：把它的主机副本排进后台写盘队列（写的时候会话仍在主机、仍可命中）。
+        pre=True（会话 7 预写）：写完只留盘副本（disk_copy），主机副本不动。
         返回 True = 已排队（调用方不要再丢）；False = 不能写（调用方按普通淘汰处理）。"""
         if not self.disk_on or sess.disk is not None or sess.disk_w is not None:
+            return False
+        if getattr(sess, 'disk_copy', None) is not None:
             return False
         if not sess.host_ready or sess.pre or sess.pins > 0:
             return False
@@ -5297,15 +5786,17 @@ class R8Core:
         path = os.path.join(self.disk_dir, '%ssid%d-%d.pt' % (DISK_PREFIX, sess.sid, self.disk_seq))
         for slot in slots:
             self.arena.retain(slot)                            # 写线程期间槽不许被释放
-        tok = {'sess': sess, 'slots': slots, 'bufs': [list(b) for b in bufs], 'sizes': sizes,
+        tok = {'sess': sess, 'slots': slots, 'bufs': [list(b) for b in bufs], 'sizes': sizes, 'pre': bool(pre),
                'bytes': total, 'layout': layout, 'path': path, 'sid': sess.sid,
                't0': time.perf_counter(), 'done': False, 'ok': False, 'sha': None, 'ms': 0.0,
                'lru': _disk_lru_index(self.sessions, sess.sid, skip_writing=True)}
         sess.disk_w = tok
         self.disk_pending += total
         self.disk_tokens.append(tok)
-        th = threading.Thread(target=self._disk_writer, args=(tok,), name='c3-nvme-w%d' % sess.sid,
-                              daemon=True)
+        if not pre:
+            self.disk_evw_n = getattr(self, 'disk_evw_n', 0) + 1      # 预写见到它就让路
+        th = threading.Thread(target=self._disk_writer, args=(tok,),
+                              name='c3-nvme-%s%d' % ('p' if pre else 'w', sess.sid), daemon=True)
         tok['th'] = th
         th.start()
         return True
@@ -5353,7 +5844,26 @@ class R8Core:
                    'layout': tok.get('layout') or {}, 'per_slot': per_slot,
                    'items': items}
             tmp = tok['path'] + '.tmp'
-            sha = _disk_write_record(tmp, hdr, items, spans, direct)
+            busy = getattr(self, 'disk_rd_busy', None)
+            _wt = {}
+            # 12-07：写盘排队、读优先。预写：读回中 / 有淘汰写在跑 → 片间让路；淘汰写：读回中 → 片间让路，
+            # 淘汰写之间用锁串行（同一时刻盘上最多一路写）。
+            if tok.get('pre'):
+                pause = (lambda: (busy is not None and busy.is_set()) or getattr(self, 'disk_evw_n', 0) > 0)
+                lk = None
+            else:
+                pause = (lambda: busy is not None and busy.is_set())
+                lk = getattr(self, 'disk_ev_lock', None)
+            if lk is not None:
+                lk.acquire()
+            try:
+                sha = _disk_write_record(tmp, hdr, items, spans, direct, pause=pause, timing=_wt)
+            finally:
+                if lk is not None:
+                    lk.release()
+            tok['io_ms'] = _wt.get('io', 0.0) * 1000.0
+            tok['fsync_ms'] = _wt.get('fsync_hdr', 0.0) * 1000.0
+            tok['paused_ms'] = _wt.get('paused', 0.0) * 1000.0
             if not direct:
                 try:
                     with open(tmp, 'rb') as f:
@@ -5367,6 +5877,9 @@ class R8Core:
             tok['ok'] = True
         except Exception as e:                                      # noqa: BLE001
             tok['err'] = repr(e)
+        finally:
+            if not tok.get('pre'):
+                self.disk_evw_n = max(0, getattr(self, 'disk_evw_n', 1) - 1)
         tok['ms'] = (time.perf_counter() - tok['t0']) * 1000.0
         tok['done'] = True
 
@@ -5409,6 +5922,10 @@ class R8Core:
         sess.disk = {'file': tok['path'], 'bytes': tok['bytes'], 'sha': tok['sha'],
                      'layout': tok['layout'], 'sizes': tok['sizes']}
         self.disk_meta[sess.sid] = sess.disk
+        if tok.get('_demote'):                              # 预写副本转正：盘占用已在预写完成时计过
+            _log('C3 NVMe 淘汰直接释放 sid=%s 字节=%d（已有预写副本，不再写盘）盘占用=%.2fGiB lru=%d' % (
+                sess.sid, tok['bytes'], self.disk_used / GIB, tok['lru']))
+            return
         self.disk_used += tok['bytes']
         self.disk_bytes_total += tok['bytes']
         self.c['disk_write'] += 1
@@ -5445,6 +5962,42 @@ class R8Core:
             if not tok['ok']:
                 _log('!!! C3 NVMe 写失败 sid=%s 字节=%s（%s）→ 保留主机副本' % (
                     tok.get('sid'), tok.get('bytes'), tok.get('err', '?')))
+                try:
+                    os.unlink(tok['path'] + '.tmp')
+                except OSError:
+                    pass
+                if sess is not None:
+                    sess.disk_fail_t = time.time()             # 退避：DISK_FAIL_BACKOFF_S 内淘汰它不再写盘
+                if tok.get('pre'):
+                    self.c['disk_pre_fail'] += 1
+                    self.disk_pre_fail = getattr(self, 'disk_pre_fail', 0) + 1
+                    if self.disk_pre_fail >= 3 and not getattr(self, 'disk_pre_off', False):
+                        self.disk_pre_off = True
+                        _log('!!! C3 NVMe 预写连续失败 %d 次 → 关预写（退回只在内存；淘汰时照旧按需落盘）' % self.disk_pre_fail)
+                continue
+            if tok.get('pre'):
+                self.disk_pre_fail = 0
+                alive = (sess is not None and self.sessions.get(sess.sid) is sess and sess.host_ready
+                         and not sess.pre and sess.disk is None)
+                if alive:
+                    sess.disk_copy = {'file': tok['path'], 'bytes': tok['bytes'], 'sha': tok['sha'],
+                                      'layout': tok['layout'], 'sizes': tok['sizes']}
+                    self.disk_used += tok['bytes']
+                    self.disk_bytes_total += tok['bytes']
+                    self.c['disk_pre'] += 1
+                    self.c['disk_pre_bytes'] += tok['bytes']
+                    gbs = (tok['bytes'] / GIB) / max(1e-9, tok['ms'] / 1000.0)
+                    _log('C3 NVMe 预写 sid=%s 字节=%d 耗时=%.1fms（写 %.1f 其中让路 %.1f + fsync/头 %.1f）GiB/s=%.2f 线程=%d '
+                         '校验=%s 盘占用=%.2fGiB/上限%.2fGiB（主机副本保留）' % (
+                             sess.sid, tok['bytes'], tok['ms'], tok.get('io_ms', 0.0), tok.get('paused_ms', 0.0),
+                             tok.get('fsync_ms', 0.0), gbs, DISK_IO_N, _disk_cksum_name(),
+                             self.disk_used / GIB, self.disk_cap / GIB))
+                else:
+                    try:
+                        os.unlink(tok['path'])
+                    except OSError:
+                        pass
+                    _log('C3 NVMe 预写作废 sid=%s（写完时会话已命中/转交/淘汰）' % tok.get('sid'))
                 continue
             if sess is not None and self.sessions.get(sess.sid) is sess and sess.host_ready \
                     and not sess.pre and sess.pins == 0:
@@ -5458,16 +6011,39 @@ class R8Core:
                     tok.get('sid'), tok.get('bytes')))
         self._disk_rate()
 
-    def _disk_flush_locked(self):
+    def _disk_flush_locked(self, pre=False):
+        """等后台写盘完成并收尾。默认只等"淘汰写"（会释放主机槽的那种）；预写不释放主机空间，不必等。"""
         for tok in list(self.disk_tokens):
+            if tok.get('pre') and not pre:
+                continue
             th = tok.get('th')
             if th is not None and th.is_alive():
                 th.join()
         self._disk_reap()
 
-    def _disk_flush(self):
+    def _disk_flush(self, pre=True):
         with self.lock:
-            self._disk_flush_locked()
+            self._disk_flush_locked(pre=pre)
+
+    @contextlib.contextmanager
+    def _disk_unlocked(self, timing=None):
+        """会话 7：命中读盘的 I/O 段临时整个放开 CORE.lock（RLock 的 _release_save / _acquire_restore，
+        threading.Condition 同款）。前提由调用方保证：会话已 pin（不会被淘汰/转交）、落点视图已从平板切出
+        （别人拿不走）。放锁期间 step_begin / 写盘收尾 / 守护回调可以照常进来。"""
+        rs = getattr(self.lock, '_release_save', None)
+        ar = getattr(self.lock, '_acquire_restore', None)
+        owned = getattr(self.lock, '_is_owned', None)
+        if not DISK_UNLOCK_READ or rs is None or ar is None or (owned is not None and not owned()):
+            yield
+            return
+        st = rs()
+        t0 = time.perf_counter()
+        try:
+            yield
+        finally:
+            ar(st)
+            if timing is not None:
+                timing['unlocked'] = timing.get('unlocked', 0.0) + (time.perf_counter() - t0)
 
     def _disk_read(self, sess):
         """命中 NVMe 上的会话：把 C3NVME3 原始字节流**直接读进平板**（O_DIRECT），校验 sha256，重建主机层。
@@ -5521,6 +6097,7 @@ class R8Core:
         sess.pins += 1                                   # 读回期间不许被写盘/淘汰挑走
         slots, views, bad = [], [], None
         _rd_t = {}
+        _sw0 = self.c.get('disk_sync_w', 0)
         try:
             # rt5b/rt6b/rt6d：先按 (dtype,shape) 字节把平板腾到装得下整段，再分配；不越界。
             if SLAB_KEEP_IN_SLAB and self.arena.slab is not None:
@@ -5543,7 +6120,7 @@ class R8Core:
                 if self.arena.room() >= need:
                     break
                 if self.disk_pending:
-                    self._disk_flush_locked()
+                    self._disk_flush_locked(pre=self._disk_only_pre())
                 else:
                     break
             if self.arena.room() < need:
@@ -5579,9 +6156,17 @@ class R8Core:
                     return None
                 return memoryview(mv)[:n], len(_refs) - 1
 
-            _hdr2, got, sha = _disk_read_record(
-                meta['file'], direct_read, make_sink,
-                transit=None if direct_read else getattr(self, 'disk_transit', None), timing=_rd_t)
+            busy = getattr(self, 'disk_rd_busy', None)
+            if busy is not None:
+                busy.set()                                  # 预写线程每片之间让路（不和命中读抢盘）
+            try:
+                _hdr2, got, sha = _disk_read_record(
+                    meta['file'], direct_read, make_sink,
+                    transit=None if direct_read else getattr(self, 'disk_transit', None), timing=_rd_t,
+                    hdr=hdr, io_ctx=lambda: self._disk_unlocked(_rd_t))
+            finally:
+                if busy is not None:
+                    busy.clear()
             if sha != meta.get('sha'):
                 bad = '校验和不一致'
             flat = []
@@ -5661,20 +6246,27 @@ class R8Core:
             if i not in keep:
                 self.arena.free(slot)
         sess.host_ready = True
+        sess.t_host = time.time()
         sess.disk = None
         self.disk_meta.pop(sess.sid, None)
-        self.disk_used = max(0, self.disk_used - int(meta.get('bytes') or 0))
-        try:
-            os.unlink(meta['file'])
-        except OSError:
-            pass
+        if DISK_KEEP_AFTER_READ:
+            # 12-07：盘文件留作副本（会话内容没变）。之后再淘汰直接释放、不用重写；会话被消费时 _forget_session 删它。
+            sess.disk_copy = meta
+        else:
+            self.disk_used = max(0, self.disk_used - int(meta.get('bytes') or 0))
+            try:
+                os.unlink(meta['file'])
+            except OSError:
+                pass
         ms = (time.perf_counter() - t0) * 1000.0
         gbs = (need / GIB) / (ms / 1000.0) if ms > 0 else 0.0
         self.c['disk_read'] += 1
         self._last_disk_read = {'sid': sess.sid, 'bytes': need, 'ms': ms, 'gbs': gbs, 'ok': True,
                                 'evict_ms': _rd_t.get('evict', 0.0) * 1000.0,
                                 'pread_ms': _rd_t.get('pread', 0.0) * 1000.0,
-                                'sha_ms': _rd_t.get('sha', 0.0) * 1000.0}
+                                'sha_ms': _rd_t.get('sha', 0.0) * 1000.0,
+                                'unlocked_ms': _rd_t.get('unlocked', 0.0) * 1000.0,
+                                'sync_w': self.c.get('disk_sync_w', 0) - _sw0}
         return True
 
     def counters(self):
