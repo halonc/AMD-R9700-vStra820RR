@@ -64,6 +64,20 @@ plugin, and the memory strategy is Strata's: hot experts in VRAM, cold experts o
 the CPU, per-request residency, conversation KV parked in host memory and spilled
 to NVMe.
 
+## 0.8.7 (2026-12-07)
+
+- **Images use conversation parking now.** The parking key includes an image-content
+  signature: the same image continues to hit; the same text with a different image
+  misses and recomputes. Measured on a ~9.6K-token image chat: 0.57 s to continue,
+  0.22 s for an exact resend (the previous build skipped parking for any image
+  conversation). `PAITON_FN_R8_MM_BYPASS=1` restores the old behaviour.
+- **Refusal-direction ablation is on by default.** Runtime only, weights untouched:
+  harmful-prompt refusals 103/104 → 3/104 (EN) and 101/104 → 0/104 (ZH), benign
+  false refusals unchanged (1/100, 3/100), PPL ×0.9937 / 0.9931 / 0.9997, and
+  performance within 3% of 0.8.6. Controls and revert: [docs/ABL.md](docs/ABL.md).
+- **Startup is cheaper.** A persistent fingerprint cache plus `TVM_FFI_CACHE_DIR`
+  takes a hit start to ~300 s, versus 384 s on a miss.
+
 ## The ceiling is this box, not the code
 
 Everything was measured on one machine with three limits. **If your machine is
