@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R8 S1 窗口的客户端测试（在 VM123 上对测试服务跑；只用标准库）。输出以 [s1] 开头，原始响应存 --out。
+"""R8 S1 窗口的客户端测试（在 the host 上对测试服务跑；只用标准库）。输出以 [s1] 开头，原始响应存 --out。
 
 子命令：
   case   --ctx 8192 --suffix 30 [--variant A|B]   正确性：T1 → T2 续算（logprobs + prompt_logprobs，r8_resume=1）
