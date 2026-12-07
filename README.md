@@ -147,6 +147,10 @@ python3 bench/bench_api.py --base http://127.0.0.1:8080 --n 128 --conc 1,4
 
 Expected: `c1 ≈55–63`, `c4 ≈110–130` aggregate, "Paris" on the probe.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md). 0.8.7 (2026-12-08) added an AVX2 fallback kernel, a start-up self-test and budget calibration that actually takes effect; the version number did not change.
+
 ## Roadmap
 
 - **More concurrent TG.** 4-way aggregate 114 → **150** (target), then 5–8 streams
