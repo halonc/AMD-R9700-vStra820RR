@@ -58,6 +58,14 @@ R13 P1c（2026-12-03，新开关 PAITON_FN_R8_POOL_PREALLOC=1）：c3p1w3 日志
   预写回请求路径上不再分配。平板分配失败打 `!!!` 并退回 P1b 的按需分配。另：纯解码步在
   `pf_wait_worker` 里零开销返回（无新请求且每行 1 token），不碰 host_pending、不查事件。
 
+0.8.7 A（2026-12-07，图片内容签名 mmsig；设计 docs/R13-图片输入调研_20261202.md §6.3）：
+  0.8.6 对带图请求整体旁路（不停车/不命中），贴过图的对话之后每轮全量重算。现在带图请求照常停车/命中：
+  签名 = ((identifier, offset, length), …)（vLLM 图片内容哈希 + 占位区间，按 offset 排序；纯文本 ()），入场算一次随
+  flags 传进 on_admit / on_finish，存进会话（Park.mmsig）、共享锚点（键与 sh['mmsig'] 只含 K 前的图）、NVMe 盘头/元数据。
+  任何"在 K 处命中"都要 K 前的图逐项相同（mm_check），且 K 不在某张图的占位区间内部（跨图边界：不续算半张图；
+  建计划时也不在图内部切刀）。逐 token 比较保留。PAITON_FN_R8_MM_BYPASS=1 逐位回到 0.8.6 的整体旁路。
+  纯文本请求：签名 ()，所有新判断都被空元组短路，行为/日志/计数与 0.8.6 相同（test_r8_mmsig.py 新旧版对跑）。
+
 只在 PAITON_FN_R8_PARK=1 时由 zzzzzzz_paiton_r8.pth 引导加载；否则完全不导入、不挂任何钩子。
 规格见 work/r8/R8_S_规格_20261129.md。核心逻辑（R8Core）不依赖 vLLM，可在 CPU 上自测（r8_selftest.py）；
 vLLM 适配（install_*）只挂 6 个方法：
@@ -939,8 +947,12 @@ def _discard_early(why):
     _log('C3 平板早期预留丢弃（%s；%d 字节）→ R8Core 重新分配' % (why, int(e.get('cap') or 0)))
 
 
-def prefix_key(tokens, K, h=SHARED_HASH):
-    """共享前缀索引键 = blake2b(tokens[K-h:K] + K)。只做索引，不做裁决（命中后必须逐 token 比较）。"""
+def prefix_key(tokens, K, h=SHARED_HASH, mm=()):
+    """共享前缀索引键 = blake2b(tokens[K-h:K] + K [+ K 之前的图片签名])。只做索引，不做裁决（命中后必须逐 token 比较）。
+    0.8.7 A：mm = 请求的图片签名 mmsig（见 _mmsig）。只并入 offset < K 的图，**带 offset 与 length**——
+    同文字不同图的两个锚点必须是两个不同的键（否则后登记的会被当成"同一前缀"只加 refs，A 图的状态被 B 图复用）；
+    同一张图出现在不同位置也是不同前缀（与 vLLM kv_cache_utils._gen_mm_extra_hash_keys 同规则）。
+    mm 为空（纯文本，或图全在 K 之后）时哈希输入与改前逐字节相同 → 纯文本键不变。"""
     import hashlib
     import struct
     STAT['hash'] += 1
@@ -949,7 +961,76 @@ def prefix_key(tokens, K, h=SHARED_HASH):
     if seg:
         hh.update(struct.pack('<%dq' % len(seg), *seg))
     hh.update(b'|%d' % int(K))
+    if mm:
+        for ident, off, ln in mm:
+            if off < K:
+                hh.update(('|mm|%s|%d|%d' % (ident, int(off), int(ln))).encode('utf-8', 'surrogatepass'))
     return hh.hexdigest()
+
+
+# ---------------------------------------------------------------- 0.8.7 A：图片内容签名（mmsig）
+# 签名 = tuple((identifier, offset, length), …) 按 offset 排序；identifier 是 vLLM 的图片内容哈希（带 LoRA 前缀），
+# offset/length = 占位词元在提示词里的区间（PlaceholderRange）。纯文本请求 = ()。
+# 规则（任何"在位置 K 命中"的判断）：
+#   1) 只比 K 之前的图：mm_before(新, K) == mm_before(记录, K)，再走原来的逐 token / 检查点逻辑（逐 token 比较保留）；
+#   2) 跨图边界：K 落在某张图的占位区间内部（offset < K < offset+length）→ 这个候选不能用。
+#      理由：从 K 续算 = 新请求从半张图开始 prefill，识图插件（主机视觉塔 / mm_ids）要处理"前半张已在 KV 里、
+#      后半张要算"的切片，这条路径从没验证过；而且 K 前的状态只含半张图，不能和"整张图在 K 前"的记录互换。
+#      所以宁可退到更早且合法的检查点（没有就 miss）；建计划时也不在图内部切刀/拍检查点（_maybe_plan）。
+MM_BYPASS = ENV.get('PAITON_FN_R8_MM_BYPASS', '0') == '1'      # 1 = 回到 0.8.6：带图请求整体旁路 r8
+
+
+def _mmsig(req):
+    """请求的图片签名。纯文本 → ()（只一次 getattr）；字段取不到 → None（调用方让本请求整体旁路，绝不猜）。"""
+    mf = getattr(req, 'mm_features', None)
+    if not mf:
+        return ()
+    try:
+        out = []
+        for f in mf:
+            ident = getattr(f, 'identifier', None)
+            pos = getattr(f, 'mm_position', None)
+            if ident is None or pos is None:
+                return None
+            out.append((str(ident), int(pos.offset), int(pos.length)))
+        out.sort(key=lambda x: (x[1], x[2], x[0]))
+        return tuple(out)
+    except Exception:                                                   # noqa: BLE001
+        return None
+
+
+def mm_before(sig, K):
+    """签名里 offset < K 的那些图（K 处命中只看它们）。"""
+    if not sig:
+        return ()
+    return tuple(x for x in sig if x[1] < K)
+
+
+def mm_inside(sig, K):
+    """K 是否落在某张图的占位区间内部（offset < K < offset+length）。"""
+    for _i, off, ln in (sig or ()):
+        if off < K < off + ln:
+            return True
+    return False
+
+
+def mm_check(new, rec, K):
+    """在 K 处用记录 rec 续算新请求 new 是否允许：None = 可以；'sig' = K 前的图不同；'span' = K 在图内部。"""
+    if not new and not rec:
+        return None
+    if mm_before(new, K) != mm_before(rec, K):
+        return 'sig'
+    if mm_inside(new, K) or mm_inside(rec, K):
+        return 'span'
+    return None
+
+
+def _mm_json(sig):
+    """盘头里的签名 → tuple（旧格式没有该字段 → ()，见 _disk_read 的结论）。"""
+    try:
+        return tuple((str(a), int(b), int(c)) for a, b, c in (sig or ()))
+    except (TypeError, ValueError):
+        return None
 
 
 def _bid(b):
@@ -1148,7 +1229,7 @@ def _ckpt_free(K, start, P, nat, tail, allow=()):
 
 def ckpt_positions(prompt, mode=CKPT_MODE, n=CKPTS, turn_token=TURN_TOKEN,
                    tail=CKPT_TAIL, grid=CKPT_GRID, min_k=CKPT_MIN, start=0,
-                   nat=None, dropped=None, shared=0, msg=0, msg_keys=None):
+                   nat=None, dropped=None, shared=0, msg=0, msg_keys=None, mmsig=()):
     """一个请求的检查点位置，按优先级从高到低（auto 在最前）。n=1 时只返回 auto（默认 = 单检查点）。
     n>=2 追加：最后一个 turn_token（助手头，resend 用）；第三位在“最后一轮用户消息 <= tail+16”时取
     用户轮起点 uturn（若 uturn 落在末尾 tail 行内），否则取末尾 tail 行处的 tail 检查点；最后一轮用户消息
@@ -1208,7 +1289,7 @@ def ckpt_positions(prompt, mode=CKPT_MODE, n=CKPTS, turn_token=TURN_TOKEN,
     if msg and n > 1:
         mk = msg_anchor(prompt, turn_token)
         if mk > start and mk >= MSG_MIN and (P - mk) >= MSG_TAILGAP and mk not in used:
-            mkey = prefix_key(prompt, mk) if msg_keys is not None else None
+            mkey = prefix_key(prompt, mk, mm=mmsig) if msg_keys is not None else None   # 0.8.7 A：键含 K 前图签名
             if mkey is not None and mkey in msg_keys:
                 if dropped is not None:
                     dropped.append(('msg', mk, 'already-shared'))
@@ -1275,7 +1356,8 @@ class Park:
     __slots__ = ('rid', 'tokens', 'P', 'n_end', 'case_a', 'K', 'ckpt', 'blocks', 'ckpt_blocks', 'snap', 'snapP', 'ckpts',
                  'sid', 'state', 'vram', 'host_kv', 'bytes', 'last_used', 'uses', 'pins', 'ev', 'toknp',
                  'pre', 'pre_ev', 'pre_t0', 'host_ready', 'disk', 'disk_w', 'disk_copy', 't_host', 'disk_fail_t', 't_call', 't_calls',
-                 'seg_kv', 'seg_state', 'seg_bytes', 'seg_inh', 'pin0')   # R15 C3SEG（窗 7 取数）
+                 'seg_kv', 'seg_state', 'seg_bytes', 'seg_inh', 'pin0',   # R15 C3SEG（窗 7 取数）
+                 'mmsig')                                                # 0.8.7 A：本会话提示词的图片签名（纯文本 ()）
 
     def __init__(self, rid, tokens, P, n_end, case_a, K, ckpt, blocks, ckpt_blocks, snap=None, ckpts=None):
         self.rid, self.tokens, self.P, self.n_end, self.case_a = rid, tokens, P, n_end, case_a
@@ -1317,6 +1399,7 @@ class Park:
         self.seg_kv = self.seg_state = 0
         self.seg_bytes = self.seg_inh = 0
         self.pin0 = 0
+        self.mmsig = ()                                    # 0.8.7 A：停车时由 on_finish/_finish_multi 设
 
 
 def park_ckpt_blocks(p):
@@ -2366,7 +2449,10 @@ def _disk_digest(cname, hdr_meta, pcks):
 
 
 def _disk_meta_for_digest(hdr):
-    return {k: hdr.get(k) for k in ('sid', 'bytes', 'sizes', 'layout', 'per_slot', 'items', 'align', 'piece')}
+    d = {k: hdr.get(k) for k in ('sid', 'bytes', 'sizes', 'layout', 'per_slot', 'items', 'align', 'piece')}
+    if 'mmsig' in hdr:                     # 0.8.7 A：带图会话的签名也进摘要；纯文本记录不写该字段 → 摘要与改前相同
+        d['mmsig'] = hdr.get('mmsig')
+    return d
 
 
 def _disk_write_record(path, hdr, items, spans, direct, nthreads=None, cksum=None, pause=None, timing=None):
@@ -2867,6 +2953,7 @@ class R8Core:
         self.call_hist = {}        # §77：rid -> 命中会话的调用记录（请求结束时并进新停车会话）
         self.call_tombs = []       # §77：被整段丢掉的会话留的"墓碑"（tokens + 调用记录，窗口内、≤64 个）
         self.deferred = []         # 下一步开头才还给块池的块（restore 拷贝的源）
+        self.rmm = {}              # 0.8.7 A：rid -> 入场时的图片签名（只记带图请求；结束停车时用、并核对）
         self.c = {k: 0 for k in ('park', 'park_refused', 'hit_A', 'hit_B', 'miss', 'evict', 'drop', 'plan',
                                  'plan_nofree', 'captured', 'tokens_reused', 'restore', 'snap_tail_skip',
                                  'ckpt_drop')}
@@ -3099,12 +3186,16 @@ class R8Core:
             out = (None, 0, None)
             p = self.park
             allow = req_flags.get('resume')
+            msig = req_flags.get('mmsig') or ()                        # 0.8.7 A：图片签名（纯文本 ()）
+            if msig:
+                self.rmm[rid] = msig
+            rej0 = self._mm_rej_snap()
             if p is not None and allow != 0 and (not req_flags.get('plp') or allow == 1):
-                case, n = self.match(prompt, p)
+                case, n = self.match(prompt, p, msig)
                 if case is None:
                     self.c['miss'] += 1
-                    _log('miss req=%s common=%d parked(P=%d n_end=%d K=%s)' % (
-                        rid, common_prefix(prompt, p.tokens), p.P, p.n_end, p.K))
+                    _log('miss req=%s common=%d parked(P=%d n_end=%d K=%s)%s' % (
+                        rid, common_prefix(prompt, p.tokens), p.P, p.n_end, p.K, self._mm_txt(msig, 0)))
                     if C_POLICY == 'drop':
                         self.drop('miss(policy drop)')
                 else:
@@ -3118,13 +3209,56 @@ class R8Core:
                         _hitck = next((c for c in self.inherit.get(rid, ()) if c.get('K') == n), None)
                         if _hitck:
                             self.c['keep_hit'] = self.c.get('keep_hit', 0) + 1
-                        _log('hit %s req=%s n=%d prompt=%d (from %s; recompute %d; parked tokens %d K=%s n_end=%d snapP=%s%s)' % (
+                        _log('hit %s req=%s n=%d prompt=%d (from %s; recompute %d; parked tokens %d K=%s n_end=%d snapP=%s%s)%s' % (
                             'A' if case[0] in 'AS' else case, rid, n, len(prompt), p.rid, len(prompt) - n,
                             len(p.tokens), p.K, p.n_end, p.snapP,
-                            '；用的是保留的旧检查点 K=%d' % n if (_hitck and _hitck.get('keep')) else ''))
+                            '；用的是保留的旧检查点 K=%d' % n if (_hitck and _hitck.get('keep')) else '',
+                            self._mm_txt(msig, n)))
                         out = (case, n, blocks)
+            if msig or self._mm_rej_snap() != rej0:
+                self._mm_admit_log(rid, msig, out[1], rej0)
             self._maybe_plan(rid, prompt, req_flags, start=out[1])
             return out
+
+    # ---------------------------------------------------------------- 0.8.7 A：图片签名的计数 / 日志
+    _MM_REJ = ('mm_rej_sess', 'mm_rej_shared', 'mm_rej_span')
+
+    def _mm_rej_snap(self):
+        return tuple(self.c.get(k, 0) for k in self._MM_REJ)
+
+    def _mm_inc(self, key):
+        self.c[key] = self.c.get(key, 0) + 1
+
+    def _mm_txt(self, msig, n):
+        """命中/未命中/停车行的后缀：纯文本请求返回空串（日志与改前逐字相同）。"""
+        if not msig:
+            return ''
+        return '；带图 %d 张（K 前 %d 张）' % (len(msig), len(mm_before(msig, n))) if n else '；带图 %d 张' % len(msig)
+
+    def _mm_admit_log(self, rid, msig, n, rej0):
+        """每个带图请求入场一行（不按步刷屏）；纯文本请求只在真的发生了签名拒绝时才打。"""
+        r1 = self._mm_rej_snap()
+        d = [a - b for a, b in zip(r1, rej0)]
+        if not msig and not any(d):
+            return
+        if msig:
+            self._mm_inc('mm_hit' if n else 'mm_miss')
+        _log('VSTRA R8 mmsig req=%s imgs=%d result=%s n=%d before=%d rej_sess=%d rej_shared=%d rej_span=%d '
+             '（累计 hit=%d miss=%d rej_sess=%d rej_shared=%d rej_span=%d rej_host=%d rej_disk=%d plan_drop=%d）' % (
+                 rid, len(msig), 'hit' if n else 'miss', n, len(mm_before(msig, n)) if n else 0, d[0], d[1], d[2],
+                 self.c.get('mm_hit', 0), self.c.get('mm_miss', 0), r1[0], r1[1], r1[2],
+                 self.c.get('mm_rej_host', 0), self.c.get('mm_rej_disk', 0), self.c.get('mm_plan_drop', 0)))
+
+    def _finish_mmsig(self, rid, req_flags):
+        """停车用的签名：入场时记的为准（结束时 mm_features 若被清空也不会把带图会话当纯文本停）；
+        两边都有却不同 → None（调用方不停车）。纯文本：两次 dict 查找，返回 ()。"""
+        a = self.rmm.pop(rid, None)
+        b = tuple(req_flags.get('mmsig') or ())
+        if a is None:
+            return b
+        if b and b != a:
+            return None
+        return a
 
     # ---------------------------------------------------------------- C3 多会话（MULTI=1）
     def _keep_pick(self, ckpts, n):
@@ -3256,8 +3390,12 @@ class R8Core:
             out = (None, 0, None)
             self._last_disk_read = None
             allow = req_flags.get('resume')
+            msig = req_flags.get('mmsig') or ()                        # 0.8.7 A：图片签名（纯文本 ()）
+            if msig:
+                self.rmm[rid] = msig
+            rej0 = self._mm_rej_snap()
             if allow != 0 and (not req_flags.get('plp') or allow == 1):
-                hit = self._match_multi(prompt)
+                hit = self._match_multi(prompt, msig)
                 if hit is not None and getattr(hit[2], 'disk', None) is not None:
                     # P2：命中 NVMe 上的会话 → 先读回主机槽（校验和）；失败当未命中、冷算。
                     if not self._disk_read(hit[2]):
@@ -3267,9 +3405,10 @@ class R8Core:
                     # 诊断最多 common 只在 DEBUG 下算：它对每个停车会话各做一次 O(P) 的逐 token 比较，
                     # 是"不停车请求也要付"的唯一 O(会话数×P) 路径（C3 首轮开销排查）。
                     cm = max([common_prefix(prompt, s.tokens) for s in self.sessions.values()] or [0]) if DEBUG else -1
-                    _log('miss req=%s common=%s 多会话=%d（PARKED %d；共享锚点 %d）' % (
+                    _log('miss req=%s common=%s 多会话=%d（PARKED %d；共享锚点 %d）%s' % (
                         rid, cm if cm >= 0 else '?', len(self.sessions),
-                        sum(1 for s in self.sessions.values() if s.state == 'PARKED'), len(self.shared)))
+                        sum(1 for s in self.sessions.values() if s.state == 'PARKED'), len(self.shared),
+                        self._mm_txt(msig, 0)))
                     self._calls_from_tomb(rid, prompt)
                     if C_POLICY == 'drop':
                         self._drop_lru('miss(policy drop)')
@@ -3280,7 +3419,7 @@ class R8Core:
                     self._await_pre(sess)
                     if ck.get('skey'):                              # 共享锚点：KV/状态都复制，源会话不动
                         th0 = time.perf_counter()
-                        blocks = self._copy_in(sess, ck, n, rid, consume=False)
+                        blocks = self._copy_in(sess, ck, n, rid, consume=False, msig=msig)
                         h2d_ms = (time.perf_counter() - th0) * 1000.0
                         how = '共享锚点 %s' % ck['skey'][:8]
                     elif sess.vram and ck.get('blocks'):            # 同会话私有检查点：整块转交（C1 路径）
@@ -3290,7 +3429,7 @@ class R8Core:
                         how = '私有检查点（转交）'
                     else:                                           # 主机驻留会话/继承来的主机检查点：从主机拷回，源会话随后作废
                         th0 = time.perf_counter()
-                        blocks = self._copy_in(sess, ck, n, rid, consume=True)
+                        blocks = self._copy_in(sess, ck, n, rid, consume=True, msig=msig)
                         h2d_ms = (time.perf_counter() - th0) * 1000.0
                         how = '主机 %s' % ('KV+检查点' if sess.host_kv else '检查点')
                     if ck.get('keep'):
@@ -3326,9 +3465,12 @@ class R8Core:
                         sess.t_call = time.time()
                         sess.t_calls = _calls_add(getattr(sess, 't_calls', None), rid, sess.t_call)
                         self.call_hist[rid] = list(sess.t_calls)
-                        _log('hit %s req=%s n=%d prompt=%d (from %s sid=%s; %s; recompute %d; parked tokens %d)' % (
-                            case, rid, n, len(prompt), sess.rid, sess.sid, how, len(prompt) - n, len(sess.tokens)))
+                        _log('hit %s req=%s n=%d prompt=%d (from %s sid=%s; %s; recompute %d; parked tokens %d)%s' % (
+                            case, rid, n, len(prompt), sess.rid, sess.sid, how, len(prompt) - n, len(sess.tokens),
+                            self._mm_txt(msig, n)))
                         out = (case, n, blocks)
+            if msig or self._mm_rej_snap() != rej0:
+                self._mm_admit_log(rid, msig, out[1], rej0)
             if out[0] is None:
                 # R12 §12：没有命中、又需要显存 → 释放预写回会话的显存块。主机副本已完成的直接还
                 # （零拷贝），还在途的只等剩下那部分（_release_for_need 按 LRU、先挑已完成的）。
@@ -3338,9 +3480,13 @@ class R8Core:
             self._maybe_plan(rid, prompt, req_flags, start=out[1])
             return out
 
-    def _match_multi(self, prompt):
+    def _match_multi(self, prompt, msig=()):
         """跨所有 PARKED 会话与共享锚点表取最大 K（K <= 公共前缀且 K < 新提示词长度，至少重算 1 个）。
-        搬运中的会话（PARKING / RESTORING / EVICTING）不参与。返回 (case, n, sess, ck) 或 None。"""
+        搬运中的会话（PARKING / RESTORING / EVICTING）不参与。返回 (case, n, sess, ck) 或 None。
+        0.8.7 A：msig = 新请求的图片签名。候选 K 在逐 token 通过、且会改善当前最优时，再要求
+        mm_check(新, 记录, K) 通过（K 前的图逐项相同、K 不在图内部）；不通过的候选跳过并计数
+        （mm_rej_sess / mm_rej_shared / mm_rej_span），自然退到更早且合法的检查点，都没有就 miss。
+        纯文本新请求 + 纯文本记录：只多一次空元组判断，结果与改前逐位相同。"""
         L = len(prompt)
         best = (None, 0, None, None)
         STAT['match'] += 1
@@ -3363,6 +3509,7 @@ class R8Core:
                 t = np.asarray(s.tokens, dtype=np.int64)
                 s.toknp = t
             c = common_prefix(pa, t if t is not None else s.tokens)
+            ssig = getattr(s, 'mmsig', ())
             for ck in (s.ckpts or ()):
                 K = ck.get('K') or 0
                 if not K or ck.get('skey') or ck.get('captured') is False:
@@ -3370,6 +3517,11 @@ class R8Core:
                 if K < CKPT_MIN or L <= K or c < K:
                     continue
                 if K > best[1]:
+                    if msig or ssig:
+                        why = mm_check(msig, ssig, K)
+                        if why is not None:
+                            self._mm_inc('mm_rej_span' if why == 'span' else 'mm_rej_sess')
+                            continue
                     best = ('B', K, s, ck)
         for key, sh in list(self.shared.items()):
             K = sh['K']
@@ -3390,6 +3542,16 @@ class R8Core:
             if common_prefix(pa, t if t is not None else sh['tok']) < K:
                 continue
             if K > best[1] or (K == best[1] and best[2] is not owner):
+                hsig = sh.get('mmsig') or ()
+                osig = getattr(owner, 'mmsig', ())
+                if msig or hsig or osig:
+                    # 锚点自己的签名 + KV 源（owner 会话）的签名都要对得上：attn KV 是从 owner 拷的。
+                    why = mm_check(msig, hsig, K)
+                    if why is None and mm_before(osig, K) != hsig:
+                        why = 'sig'
+                    if why is not None:
+                        self._mm_inc('mm_rej_span' if why == 'span' else 'mm_rej_shared')
+                        continue
                 best = ('B', K, owner, sh)                          # 同 K 时共享锚点优先
         return best if best[0] else None
 
@@ -3406,9 +3568,22 @@ class R8Core:
             out.append(list(bl))
         return out
 
-    def _copy_in(self, sess, ck, n, rid, consume):
+    def _copy_in(self, sess, ck, n, rid, consume, msig=()):
         """从会话/共享锚点把 [0,n) 的 KV 与检查点状态复制到新块（不共享可写块）。
-        consume=True：源会话本次作废（槽在 H2D 完成后才释放）；False：源保持不动（只加 pin / 共享引用）。"""
+        consume=True：源会话本次作废（槽在 H2D 完成后才释放）；False：源保持不动（只加 pin / 共享引用）。
+        0.8.7 A：主机层回迁 / 锚点复制的"使用前校验"——KV 源会话（共享锚点时是 owner）与锚点本身的
+        K 前图签名必须与新请求一致，否则不拷（mm_rej_host，返回 None → 调用方冷算）。正常情况下
+        _match_multi 已挡住，这里防的是"匹配之后 owner 被换 / 会话对象被复用"一类的不一致。"""
+        ssig = getattr(sess, 'mmsig', ())
+        hsig = (ck.get('mmsig') or ()) if ck.get('skey') else ssig
+        if msig or ssig or hsig:
+            why = mm_check(msig, ssig, n) or mm_check(msig, hsig, n)
+            if why is not None:
+                self._mm_inc('mm_rej_host')
+                _log('VSTRA R8 mmsig host-reject req=%s sid=%s n=%d why=%s 新=%d 张 源=%d 张（累计 %d）→ 不拷，冷算' % (
+                    rid, getattr(sess, 'sid', None), n, why, len(mm_before(msig, n)),
+                    len(mm_before(ssig, n)), self.c.get('mm_rej_host', 0)))
+                return None
         out = self._alloc_out(n)
         if out is None:
             return None
@@ -3517,14 +3692,16 @@ class R8Core:
                 continue
             K = ck['K']
             is_msg = name.startswith('msg@')
-            # 哈希在 _maybe_plan 里按"免切位置"算一次（ck['skey']）；这里只兜底旧调用方，
+            ssig = getattr(sess, 'mmsig', ())
+            bsig = mm_before(ssig, K)                                  # 0.8.7 A：锚点只认 K 前的图
+            # 哈希在 _maybe_plan 里按"免切位置"算一次（ck['skey']，已含 K 前图签名）；这里只兜底旧调用方，
             # 同一个锚点绝不重复哈希。
-            key = ck.get('skey') or prefix_key(sess.tokens, K)
+            key = ck.get('skey') or prefix_key(sess.tokens, K, mm=ssig)
             ck['skey'] = key
             sh = self.shared.get(key)
             if sh is not None and sh['K'] == K and (sh.get('host') or sh.get('blocks')):
-                if tuple(sess.tokens[:K]) != sh['tok']:               # 哈希碰撞 → 不当共享（保留私有块）
-                    ck.pop('skey', None)
+                if tuple(sess.tokens[:K]) != sh['tok'] or (sh.get('mmsig') or ()) != bsig:
+                    ck.pop('skey', None)                               # 哈希碰撞 → 不当共享（保留私有块）
                     continue
                 self.pool_free(list(ck['blocks'].values()))
                 ck['blocks'] = {}
@@ -3533,7 +3710,7 @@ class R8Core:
             else:
                 sh = {'key': key, 'skey': key, 'K': K, 'tok': tuple(sess.tokens[:K]),
                       'blocks': dict(ck['blocks']), 'host': None, 'owner': sess.sid,
-                      'refs': 1, 'uses': 0, 'last_used': self.tick, 'msg': is_msg}
+                      'refs': 1, 'uses': 0, 'last_used': self.tick, 'msg': is_msg, 'mmsig': bsig}
                 self.shared[key] = sh
                 ck['blocks'] = {}
                 self.c['shared_ckpt'] += 1
@@ -3661,7 +3838,9 @@ class R8Core:
                         K = sh['K']
                         if cand is sess:
                             continue
-                        if cand.state == 'PARKED' and len(cand.tokens) >= K and tuple(cand.tokens[:K]) == sh['tok']:
+                        if (cand.state == 'PARKED' and len(cand.tokens) >= K and tuple(cand.tokens[:K]) == sh['tok']
+                                and mm_before(getattr(cand, 'mmsig', ()), K) == (sh.get('mmsig') or ())):
+                            # 0.8.7 A：新 owner 的 KV 要当锚点的 attn 源 → K 前的图也必须相同
                             sh['owner'] = cand.sid
                             break
                 # R14 P0-1：命中消费后 refs 归零且无 owner 的锚点，host 槽与设备块立即回收。
@@ -4378,7 +4557,7 @@ class R8Core:
                     getattr(sess, 'rid', None), getattr(sess, 'sid', None), self.arena.stats()))
         self.host_pending = keep
 
-    def match(self, prompt, p):
+    def match(self, prompt, p, msig=()):
         """返回 (情形, n)。候选：A = 活状态（结束时没有在途步）；S = 快照（情形 A 的异步版）；B = 检查点。取最大的 n。
         条件：新提示词以 tokens[:n] 开头且长于 n（至少重算 1 个）。R14 起检查点只需 c >= K（状态覆盖 [0,K)，
         token K 不在缓存里）；RESEND_KEEP=0 时单检查点仍按旧的 c >= K+1。快照另有保守保护（R11 B2）：
@@ -4386,7 +4565,17 @@ class R8Core:
         c = common_prefix(prompt, p.tokens)
         L, T = len(prompt), len(p.tokens)
         best = (None, 0)
-        if p.case_a and c >= T and L > p.n_end and p.n_end >= 1:
+        # 0.8.7 A：每个候选位置（A 的 n_end、快照 P、检查点 K）都要过 mm_check（K 前图相同、不在图内部）；
+        # 纯文本新请求 + 纯文本停车：psig/msig 都是 ()，不做任何额外判断。
+        psig = getattr(p, 'mmsig', ())
+        mmon = bool(msig or psig)
+
+        def _mm_ok(K):
+            why = mm_check(msig, psig, K)
+            if why is not None:
+                self._mm_inc('mm_rej_span' if why == 'span' else 'mm_rej_sess')
+            return why is None
+        if p.case_a and c >= T and L > p.n_end and p.n_end >= 1 and (not mmon or _mm_ok(p.n_end)):
             best = ('A', p.n_end)
         for slot, P in enumerate(self.snap_points(p)):
             if P is None or P < 1 or P > T or L <= P or c < min(P + 1, T):
@@ -4397,7 +4586,7 @@ class R8Core:
                     _log('快照保守跳过 req=%s slot %d P=%d 停车 token %d（至少重算 %d 个；PAITON_FN_R8_SNAP_MIN_RECOMP=%d）' % (
                         p.rid, slot, P, T, SNAP_MIN_RECOMP, SNAP_MIN_RECOMP))
                 continue
-            if P > best[1]:
+            if P > best[1] and (not mmon or _mm_ok(P)):
                 best = ('S%d' % slot, P)
         ck_all = p.ckpts or ([{'name': 'auto', 'K': p.K}] if (p.ckpt and p.K) else [])
         # C1：多检查点时按卡片用 K <= 公共前缀（检查点在 prefill 块尾拍，KV/状态只覆盖 [0,K)，不含 K 的前看）；
@@ -4408,7 +4597,7 @@ class R8Core:
         need = 0 if (RESEND_KEEP or len(ck_all) > 1) else 1
         for ck in ck_all:
             K = ck.get('K') or 0
-            if K and c >= K + need and L > K and K > best[1]:
+            if K and c >= K + need and L > K and K > best[1] and (not mmon or _mm_ok(K)):
                 best = ('B', K)
         return best
 
@@ -4487,10 +4676,21 @@ class R8Core:
             n = int(ckn) if ckn is not None else CKPTS
             n = max(1, min(n, 8))
         dropped = []
+        msig = req_flags.get('mmsig') or ()                          # 0.8.7 A：图片签名（纯文本 ()）
         pos = ckpt_positions(prompt, mode=mode, n=n, start=start, dropped=dropped,
                              shared=(SHARED_SLOTS if self.multi else 0),
                              msg=(1 if (BOUNDARY and self.multi) else 0),
-                             msg_keys=(set(self.shared) if (BOUNDARY and self.multi) else None))
+                             msg_keys=(set(self.shared) if (BOUNDARY and self.multi) else None),
+                             mmsig=msig)
+        if msig:
+            # 0.8.7 A 第 3 条：不在图片占位区间内部切刀/拍检查点——这样的检查点永远不会被用（匹配时按跨图边界拒绝），
+            # 而且多切一刀会让识图插件处理"半张图"的 prefill 块。丢掉后不补别的位置（宁可少命中）。
+            bad = [(nm, K) for nm, K in pos if mm_inside(msig, K)]
+            if bad:
+                pos = [(nm, K) for nm, K in pos if not mm_inside(msig, K)]
+                self.c['mm_plan_drop'] = self.c.get('mm_plan_drop', 0) + len(bad)
+                _log('VSTRA R8 mmsig plan-drop req=%s K=%s（落在图片占位区间内部，不切刀不拍；累计 %d）' % (
+                    rid, bad, self.c['mm_plan_drop']))
         if self.multi and len(pos) > 6:                              # 设计稿：每请求最多 6 个
             pos = pos[:6]
         if dropped:
@@ -4523,7 +4723,7 @@ class R8Core:
             # C3 首轮开销：共享锚点的索引哈希只在这里算一次（pos 已经过 _ckpt_free = 免切位置），
             # 结束登记时直接用，不再按每个检查点重复哈希。
             if self.multi and (name.startswith('shared@') or name.startswith('msg@')):
-                c['skey'] = prefix_key(prompt, K)
+                c['skey'] = prefix_key(prompt, K, mm=msig)          # 0.8.7 A：键含 K 前图签名（带 offset）
             ckpts.append(c)
         self.plans[rid] = {'ckpts': ckpts, 'K': ckpts[0]['K'], 'captured': False,
                            'src': None, 'dead': False, 'snap': None}
@@ -4646,6 +4846,7 @@ class R8Core:
             pl = self.plans.pop(rid, None)
             kept = self.inherit.pop(rid, [])                # R14：命中时保留下来的旧检查点
             hist = self.call_hist.pop(rid, None)             # §77：命中会话的调用记录（含本请求）
+            msig = self._finish_mmsig(rid, req_flags)        # 0.8.7 A：本会话的图片签名（纯文本 ()）
             why = None
             if status_name not in FINISH_OK:
                 why = 'status %s' % status_name
@@ -4653,6 +4854,11 @@ class R8Core:
                 why = 'preempted %d' % num_preemptions
             elif req_flags.get('park') == 0:
                 why = 'r8_park=0'
+            elif msig is None:
+                why = 'mmsig 入场/结束不一致'
+                self._mm_inc('mm_sig_mismatch')
+                _log('!!! VSTRA R8 mmsig 入场/结束签名不一致 req=%s → 不停车（累计 %d）' % (
+                    rid, self.c['mm_sig_mismatch']))
             elif len(prompt) < MIN_TOKENS:
                 why = None if pl is None else 'short'
             tokens = None
@@ -4690,14 +4896,17 @@ class R8Core:
                                  (captured or kept)[0]['K'], ckpt, blocks,
                                  (captured or kept)[0].get('blocks') or (captured or kept)[0].get('dst') or {},
                                  snap, ckpts=park_ckpts)
+                self.park.mmsig = msig
                 if pl is not None:
                     pl['snap'] = None
                 self.c['park'] += 1
-                _log('park req=%s tokens=%d P=%d n_end=%d caseA=%s Ks=%s keep=%s snaps=%s (placeholders %d)' % (
+                if msig:
+                    self._mm_inc('mm_park')
+                _log('park req=%s tokens=%d P=%d n_end=%d caseA=%s Ks=%s keep=%s snaps=%s (placeholders %d)%s' % (
                     rid, len(tokens), len(prompt), num_computed, case_a,
                     [(c['name'], c['K']) for c in park_ckpts] or None,
                     [c['K'] for c in kept] or None,
-                    snap['n'] if snap else 0, num_placeholders))
+                    snap['n'] if snap else 0, num_placeholders, self._mm_txt(msig, 0)))
                 return True
             if pl is not None:
                 self._free_plan(pl)
@@ -4722,6 +4931,7 @@ class R8Core:
             pl = self.plans.pop(rid, None)
             kept = self.inherit.pop(rid, [])                # R14：命中时保留下来的旧检查点
             hist = self.call_hist.pop(rid, None)             # §77：命中会话的调用记录（含本请求）
+            msig = self._finish_mmsig(rid, req_flags)        # 0.8.7 A：本会话的图片签名（纯文本 ()）
             why = None
             if status_name not in FINISH_OK:
                 why = 'status %s' % status_name
@@ -4729,6 +4939,11 @@ class R8Core:
                 why = 'preempted %d' % num_preemptions
             elif req_flags.get('park') == 0:
                 why = 'r8_park=0'
+            elif msig is None:
+                why = 'mmsig 入场/结束不一致'
+                self._mm_inc('mm_sig_mismatch')
+                _log('!!! VSTRA R8 mmsig 入场/结束签名不一致 req=%s → 不停车（累计 %d）' % (
+                    rid, self.c['mm_sig_mismatch']))
             elif len(prompt) < MIN_TOKENS:
                 why = None if pl is None else 'short'
             tokens = None
@@ -4764,6 +4979,7 @@ class R8Core:
                             park_ckpts[0]['K'], True, blocks,
                             park_ckpts[0].get('blocks') or park_ckpts[0].get('dst') or {},
                             None, ckpts=park_ckpts)
+                sess.mmsig = msig                             # 0.8.7 A：先于 _register_shared（锚点键/签名要用）
                 self.sid += 1
                 sess.sid = self.sid
                 sess.state = 'PARKED'
@@ -4775,10 +4991,12 @@ class R8Core:
                 self.sessions[sess.sid] = sess
                 self._register_shared(sess)
                 self.c['park'] += 1
-                _log('park req=%s tokens=%d P=%d 多会话 sid=%d Ks=%s keep=%s 共享锚点 %s' % (
+                if msig:
+                    self._mm_inc('mm_park')
+                _log('park req=%s tokens=%d P=%d 多会话 sid=%d Ks=%s keep=%s 共享锚点 %s%s' % (
                     rid, len(tokens), len(prompt), sess.sid, [(c['name'], c['K']) for c in park_ckpts],
                     [c['K'] for c in kept] or None,
-                    [k[:8] for k in (c.get('skey') for c in park_ckpts) if k] or None))
+                    [k[:8] for k in (c.get('skey') for c in park_ckpts) if k] or None, self._mm_txt(msig, 0)))
                 self._prewrite(sess)                       # R12 §12：请求结束立刻异步 D2H（显存保留）
                 if inh_bytes:                              # 继承来的主机槽不计入本次 D2H 的 sess.bytes
                     sess.bytes = (sess.bytes or 0) + inh_bytes
@@ -5682,7 +5900,7 @@ class R8Core:
         sess.disk_copy = None
         tok = {'path': meta['file'], 'bytes': meta['bytes'], 'sha': meta['sha'], 'layout': meta['layout'],
                'sizes': meta['sizes'], 'ms': 0.0, 'lru': _disk_lru_index(self.sessions, sess.sid, skip_writing=True),
-               '_demote': True}
+               '_demote': True, 'mmsig': tuple(meta.get('mmsig') or ())}
         self._disk_move(sess, tok)
         self.c['disk_demote'] += 1
         return True
@@ -5789,7 +6007,8 @@ class R8Core:
         tok = {'sess': sess, 'slots': slots, 'bufs': [list(b) for b in bufs], 'sizes': sizes, 'pre': bool(pre),
                'bytes': total, 'layout': layout, 'path': path, 'sid': sess.sid,
                't0': time.perf_counter(), 'done': False, 'ok': False, 'sha': None, 'ms': 0.0,
-               'lru': _disk_lru_index(self.sessions, sess.sid, skip_writing=True)}
+               'lru': _disk_lru_index(self.sessions, sess.sid, skip_writing=True),
+               'mmsig': tuple(getattr(sess, 'mmsig', ()) or ())}      # 0.8.7 A：写进盘头、读回时校验
         sess.disk_w = tok
         self.disk_pending += total
         self.disk_tokens.append(tok)
@@ -5843,6 +6062,8 @@ class R8Core:
                    'sizes': [int(x) for x in (tok.get('sizes') or [])],
                    'layout': tok.get('layout') or {}, 'per_slot': per_slot,
                    'items': items}
+            if tok.get('mmsig'):                                    # 0.8.7 A：只带图会话写（纯文本盘头与改前相同）
+                hdr['mmsig'] = [[str(a), int(b), int(c)] for a, b, c in tok['mmsig']]
             tmp = tok['path'] + '.tmp'
             busy = getattr(self, 'disk_rd_busy', None)
             _wt = {}
@@ -5920,7 +6141,7 @@ class R8Core:
         sess.vram = False
         sess.host_ready = False
         sess.disk = {'file': tok['path'], 'bytes': tok['bytes'], 'sha': tok['sha'],
-                     'layout': tok['layout'], 'sizes': tok['sizes']}
+                     'layout': tok['layout'], 'sizes': tok['sizes'], 'mmsig': tuple(tok.get('mmsig') or ())}
         self.disk_meta[sess.sid] = sess.disk
         if tok.get('_demote'):                              # 预写副本转正：盘占用已在预写完成时计过
             _log('C3 NVMe 淘汰直接释放 sid=%s 字节=%d（已有预写副本，不再写盘）盘占用=%.2fGiB lru=%d' % (
@@ -5981,7 +6202,8 @@ class R8Core:
                          and not sess.pre and sess.disk is None)
                 if alive:
                     sess.disk_copy = {'file': tok['path'], 'bytes': tok['bytes'], 'sha': tok['sha'],
-                                      'layout': tok['layout'], 'sizes': tok['sizes']}
+                                      'layout': tok['layout'], 'sizes': tok['sizes'],
+                                      'mmsig': tuple(tok.get('mmsig') or ())}
                     self.disk_used += tok['bytes']
                     self.disk_bytes_total += tok['bytes']
                     self.c['disk_pre'] += 1
@@ -6069,6 +6291,25 @@ class R8Core:
                 raise ValueError('header layout')
         except Exception as e:                                      # noqa: BLE001
             hdr, err = None, repr(e)
+
+        if hdr is not None:
+            # 0.8.7 A：盘头签名 / 内存 meta 签名 / 会话签名三者必须一致，否则当没有：删文件、丢会话、冷算。
+            # 旧格式（没有 mmsig 字段）按 () 处理：盘目录在 enable_disk 起服务时清空，盘记录只可能由本进程
+            # （即本版代码）写；而且 0.8.6 带图请求整体旁路、从不停车，旧记录只可能是纯文本 → () 是对的。
+            hsig = _mm_json(hdr.get('mmsig'))
+            ssig = tuple(getattr(sess, 'mmsig', ()) or ())
+            msig_m = tuple(meta.get('mmsig') or ())
+            if hsig != ssig or msig_m != ssig:
+                ms = (time.perf_counter() - t0) * 1000.0
+                self._mm_inc('mm_rej_disk')
+                _log('VSTRA R8 mmsig disk-reject sid=%s 不符=%s 盘头=%s 张 meta=%d 张 会话=%d 张（累计 %d）→ 丢弃、冷算（读=%.1fms）' % (
+                    sess.sid, '+'.join(x for x, bad in (('盘头', hsig != ssig), ('meta', msig_m != ssig)) if bad),
+                    'None' if hsig is None else len(hsig), len(msig_m), len(ssig),
+                    self.c['mm_rej_disk'], ms))
+                self._last_disk_read = {'sid': sess.sid, 'ok': False}
+                self._disk_unlink(sess, 'mmsig 不符→丢弃冷算')
+                self._drop_session(sess, 'NVMe mmsig 不符')
+                return False
 
         if hdr is None:
             ms = (time.perf_counter() - t0) * 1000.0
@@ -6486,8 +6727,10 @@ def _mixcap_apply(self, request, num_computed, k):
 
 
 def _hookoff(req):
-    """带图请求一律旁路 r8（不停车/不命中/不切刀/不建检查点），纯文本照常；否则沿用 R10 测量开关。"""
-    if _has_mm(req):
+    """R10 测量开关 r8_hookoff；0.8.7 A：带图请求默认照常走 r8（按图片签名停车/命中）。
+    PAITON_FN_R8_MM_BYPASS=1 → 回到 0.8.6：带图请求一律旁路（不停车/不命中/不切刀/不建检查点）。
+    签名取不到（mm_features 缺 identifier/mm_position）的带图请求也旁路——绝不按"没有图"处理。"""
+    if _has_mm(req) and (MM_BYPASS or _mmsig(req) is None):
         return 1
     return xarg(req, 'r8_hookoff')
 
@@ -6497,7 +6740,8 @@ def _flags(req):
             'split': xarg(req, 'r8_split_at'), 'force_b': xarg(req, 'r8_force_b'), 'ckpt': xarg(req, 'r8_ckpt'),
             'ckpts': xarg(req, 'r8_ckpts'),
             'pfdec': xarg(req, 'r8_pfdec'), 'rstat': xarg(req, 'r8_rstat'), 'snap': xarg(req, 'r8_snap'),
-            'pfrt': xarg(req, 'r8_pfrt'), 'hookoff': _hookoff(req), 'fdec': xarg(req, 'r8_fdec')}
+            'pfrt': xarg(req, 'r8_pfrt'), 'hookoff': _hookoff(req), 'fdec': xarg(req, 'r8_fdec'),
+            'mmsig': _mmsig(req) or ()}                                 # 0.8.7 A：纯文本 ()（一次 getattr）
 
 
 def _output_ids(req):
@@ -6557,6 +6801,10 @@ def on_scheduler_module(mod):
             _log('调度器钩子已装（pid %d，%s，%d 组：%s %s；async_scheduling=%s；MIN_TOKENS=%d CKPT=%s CASE_A=%s C=%s）' % (
                 os.getpid(), type(self).__name__, len(kinds), kinds, names,
                 getattr(self.scheduler_config, 'async_scheduling', None), MIN_TOKENS, CKPT_MODE, CASE_A, C_POLICY))
+            _log('VSTRA R8 mmsig mode=%s（PAITON_FN_R8_MM_BYPASS=%d：%s）' % (
+                'bypass' if MM_BYPASS else 'sig', int(MM_BYPASS),
+                '带图请求整体旁路 r8（0.8.6 行为）' if MM_BYPASS else
+                '带图请求按图片签名停车/命中（K 前的图逐项相同才命中，不在图内部切刀/续算）'))
         except Exception as e:                                                  # noqa: BLE001
             _disable('scheduler init: %r' % (e,))
 
@@ -6573,10 +6821,15 @@ def on_scheduler_module(mod):
             fl = _flags(request)
             if fl.get('hookoff') == 1:                              # R10：测量开关，本请求完全不经模块
                 CORE.rflags[rid] = fl
-                if _has_mm(request):                                 # R15：带图请求旁路（窗 8 V.c3bypass 取数）
+                if _has_mm(request) and MM_BYPASS:                   # R15：带图请求旁路（窗 8 V.c3bypass 取数）
                     CORE.c['mm_bypass'] = CORE.c.get('mm_bypass', 0) + 1
                     _log('VSTRA R8 mmbypass req=%s n=%d（带图请求不停车/不命中，纯文本照常）'
                          % (rid, CORE.c['mm_bypass']))
+                elif _has_mm(request) and _mmsig(request) is None:   # 0.8.7 A：签名取不到 → 本请求旁路
+                    CORE.c['mm_bypass'] = CORE.c.get('mm_bypass', 0) + 1
+                    CORE.c['mm_sig_err'] = CORE.c.get('mm_sig_err', 0) + 1
+                    _log('VSTRA R8 mmbypass req=%s n=%d（图片签名取不到 → 本请求旁路，不停车/不命中；累计 %d）'
+                         % (rid, CORE.c['mm_bypass'], CORE.c['mm_sig_err']))
                 return r
             # C3 首轮开销（2026-12-02）：r8_park=0（不停车）且没显式要续算 → 完全不走停车/共享路径：
             # 不复制提示词（16K/32K 的 list 拷贝）、不扫会话/共享锚点、不建检查点计划、不做任何哈希。
@@ -6607,7 +6860,7 @@ def on_scheduler_module(mod):
         k = orig_res(self, request, num_computed_tokens, num_new_tokens)
         if CORE is None or _DEAD['why'] or k <= 0:
             return k
-        if _hookoff(request) == 1:                                  # R10 测量开关 / R15 带图请求旁路
+        if _hookoff(request) == 1:                                  # R10 测量开关 / 带图旁路（MM_BYPASS=1 或签名取不到）
             # 旁路请求不走 r8（不切刀/不建计划），但它照样占本步 token，长 prefill 也必须限行。
             return _mixcap_apply(self, request, num_computed_tokens, k)
         try:
@@ -6624,7 +6877,7 @@ def on_scheduler_module(mod):
         _MIXSUM['probes'].discard(getattr(request, 'request_id', None))
         if CORE is None or _DEAD['why']:
             return orig_free(self, request)
-        if _hookoff(request) == 1:                                  # R10 测量开关 / R15 带图请求旁路
+        if _hookoff(request) == 1:                                  # R10 测量开关 / 带图旁路（MM_BYPASS=1 或签名取不到）
             CORE.rflags.pop(request.request_id, None)
             return orig_free(self, request)
         try:
@@ -7073,17 +7326,30 @@ HOOKS = {
 
 
 class _PostImportFinder(importlib.abc.MetaPathFinder):
+    _busy = threading.local()
+
     def find_spec(self, name, path=None, target=None):
         if name not in HOOKS:
             return None
-        for f in sys.meta_path:
-            if f is self or not hasattr(f, 'find_spec'):
-                continue
-            spec = f.find_spec(name, path, target)
-            if spec is not None and spec.loader is not None:
-                break
-        else:
+        # 0.8.7：重入保护（去审查 abl_rt 也装了同写法的导入后查找器、同样挂 vllm.v1.worker.gpu.model_runner；
+        # 两个查找器互相调用对方会无限递归 → W1 s8a ABLb RecursionError）。两边都加，各自的钩子都只装一次。
+        busy = getattr(self._busy, 'names', None)
+        if busy is None:
+            busy = self._busy.names = set()
+        if name in busy:
             return None
+        busy.add(name)
+        try:
+            for f in sys.meta_path:
+                if f is self or not hasattr(f, 'find_spec'):
+                    continue
+                spec = f.find_spec(name, path, target)
+                if spec is not None and spec.loader is not None:
+                    break
+            else:
+                return None
+        finally:
+            busy.discard(name)
         orig_exec = spec.loader.exec_module
 
         def exec_module(module):
