@@ -149,6 +149,6 @@ compose or model change.
 ## Capacity
 
 - 4 concurrent 32K conversations is the comfortable operating point.
-- 8 streams work but leave the CUDA-graph path; aggregate is ~127 tok/s.
+- 8 streams work but leave the CUDA-graph path; aggregate is ~127 tok/s with AVX-512 kernels.
 - A single 200K prompt costs ~55 s of prefill; do not mix it with interactive traffic
   unless you accept the stall.
