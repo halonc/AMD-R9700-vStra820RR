@@ -25,7 +25,8 @@ MiB = 2 ** 20
 _S = {'plan': None, 'arena': None, 'guard': None, 'role': None, 'err': None, 'booted': False,
       'loaded': threading.Event(), 'healthy': threading.Event(), 'fadv': None, 't0': time.time(),
       'slab': {'state': 'pending', 'bytes': 0, 'plan': 0, 'why': '', 'info': None},
-      'slab_lock': threading.Lock()}
+      'slab_lock': threading.Lock(),
+      'regrow': {'state': 'idle', 'bytes': 0, 'gen': 0, 'why': ''}}
 
 
 def _log(msg):
@@ -213,6 +214,77 @@ def _late_slab_alloc(p):
     else:
         _log('VSTRA ALLOC slab 迟分配完成 给=%.2f GiB（计划 %.2f，已降级；节点=%s）'
              % (tgt / GiB, S / GiB, node if node is not None else '不绑'))
+
+
+# ---------------------------------------------------------------- G-fix：C3 平板恢复（守护压力消失后）
+REGROW_MIN = 2 * GiB                                  # 与迟分配同一门槛：目标 < 2 GiB 不补（单测可改小）
+
+
+def slab_regrow():
+    """守护恢复 c3（G2 收缩 / G3 关闭之后）：后台线程按当前可用量补回平板。幂等；返回说明。
+
+    目标 = late_slab_target(计划)（与迟分配同一公式：≤ 计划 S、服务节点余量与 MemAvailable−F_plan 封顶）。
+    先原地补回保留了虚拟地址的块（Arena.regrow_slab）；一块都没有在用且补不回时，退回一次全新的迟分配。
+    目标 < 2 GiB 或 ≤ 当前在用 → 不补（state=off / done 不变量）。"""
+    p = _S['plan']
+    a = _S['arena']
+    with _S['slab_lock']:
+        if _S['regrow'].get('state') == 'running':
+            return 'running'
+        if p is None or a is None:
+            _S['regrow'].update({'state': 'off', 'why': 'no-plan/arena'})
+            return ''
+        _S['regrow'].update({'state': 'running', 'gen': int(_S['regrow'].get('gen', 0)) + 1, 'why': ''})
+        gen = _S['regrow']['gen']
+    t = threading.Thread(target=_slab_regrow_run, args=(p, a, gen), name='vstra-slab-regrow', daemon=True)
+    t.start()
+    return 'started gen=%d' % gen
+
+
+def slab_regrow_state():
+    with _S['slab_lock']:
+        return dict(_S['regrow'])
+
+
+def _slab_regrow_run(p, a, gen):
+    import vstra_alloc
+    try:
+        live0 = sum(b.nbytes for b in a.slab_live())
+        svc = (p.get('place') or {}).get('service')
+        rec = _late_env_gib('PAITON_FN_VSTRA_FAKE_NODE_AVAIL_GB')
+        av = _late_env_gib('PAITON_FN_VSTRA_FAKE_AVAIL_GB')
+        if rec is None and svc is not None:
+            rec = vstra_alloc.node_reclaimable(int(svc))
+        if av is None:
+            av = vstra_alloc.mem_available()
+        # 在用部分本身就占着内存：可用量加回去再算目标（否则在用越多越补不回）
+        tgt, info = vstra_alloc.late_slab_target(p, rec=None if rec is None else rec + live0, avail=av + live0)
+        tgt = int(tgt)
+        node = (p.get('place') or {}).get('service')
+        node = None if node is None else int(node)
+        if tgt < REGROW_MIN or tgt <= live0:
+            why = 'avail<2GiB' if tgt < REGROW_MIN else 'target<=live'
+            _log('VSTRA GUARD c3 恢复：不补（目标 %.2f GiB，在用 %.2f GiB，%s）' % (tgt / GiB, live0 / GiB, why))
+            with _S['slab_lock']:
+                _S['regrow'].update({'state': 'off', 'bytes': live0, 'why': why, 'gen': gen})
+            return
+        got = a.regrow_slab(tgt, node)
+        if got <= live0 and live0 == 0:
+            got = a.slab_alloc_late(tgt, node)            # 地址没保留：退回一次全新的迟分配
+            how = 'fresh'
+        else:
+            how = 'regrow'
+        if got > 0:
+            a.check_slab_late()
+        with _S['slab_lock']:
+            _S['regrow'].update({'state': 'done' if got > live0 else 'off', 'bytes': got, 'how': how,
+                                 'from': live0, 'gen': gen, 'why': '' if got > live0 else 'no-grow'})
+        _log('VSTRA GUARD c3 恢复：平板 %.2f→%.2f GiB（%s，目标 %.2f GiB）'
+             % (live0 / GiB, got / GiB, how, tgt / GiB))
+    except Exception as e:                                     # noqa: BLE001
+        _log('!!! VSTRA GUARD c3 恢复：平板补回失败 %r → 保持现状' % (e,))
+        with _S['slab_lock']:
+            _S['regrow'].update({'state': 'off', 'why': repr(e), 'gen': gen})
 
 
 # ---------------------------------------------------------------- I7 装载期页缓存
@@ -404,6 +476,14 @@ def bootstrap():
     _S['booted'] = True
     if os.environ.get('PAITON_FN_BUDGET_DISABLE', '0') == '1':
         return
+    try:                                                  # 12-07 §75：硬件状态缓存（指纹）；装不上不影响启动
+        _here = os.path.dirname(os.path.abspath(__file__))
+        if _here not in sys.path:
+            sys.path.append(_here)
+        import vstra_fp
+        vstra_fp.install(role(), healthy_evt=_S['healthy'], log=_log)
+    except Exception as e:                                # noqa: BLE001
+        _log('!!! VSTRA BOOT fpcache 装不上 %r（照常全量）' % (e,))
     if role() != 'engine':
         return
     p = plan_read('boot')
@@ -425,6 +505,7 @@ def bootstrap():
         return
     g = vstra_guard.Guard(p, log=_log, ready=_S['healthy'].is_set)   # 服务健康前只记录不动作（r15f1）
     g.register('limit_32k', lambda lv: vstra_guard.set_limit(True))
+    g.register('limit_off', lambda lv: vstra_guard.clear_limit())          # G-fix：恢复
     g.register('ple_fadvise', _ple_fadvise)
     g.register('weights_fadvise', _weights_fadvise)
     for step, fn in _S.pop('pending_cb', []):
