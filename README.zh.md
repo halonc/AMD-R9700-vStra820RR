@@ -76,7 +76,7 @@ Agent 负载是 prefill 重的。Agent 每一轮都要把历史重新发一遍�
 | 组件 | 最低 | 更好 |
 |---|---|---|
 | 显卡 | 1 × R9700 32 GB（规划器拒绝其它卡） | — |
-| CPU | 12 vCPU，支持 AVX-512 VNNI（冷路径用 VNNI 指令） | 16+ vCPU |
+| CPU | 12 vCPU，x86-64-v3（AVX2 + FMA）；有 AVX-512 + VNNI 会自动选更快的内核 | 16+ vCPU |
 | 内存 | **64 GB 硬下限** | 128 GB |
 | 磁盘 | 120 GB 可用（108 GiB 权重 + 缓存） | PLE 与停车放 NVMe |
 | 链路 | PCIe 3.0 x16（实测 13.8 GB/s） | Gen4 / Gen5 |
