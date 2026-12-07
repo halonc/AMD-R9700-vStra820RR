@@ -82,7 +82,7 @@ def vision_off():
 
 
 def vision_on():
-    """只给自测用；生产守护是单向的（只做减法，不回涨）。"""
+    """G-fix：守护压力消失后恢复识图（vit_host.guard_vision_on 调用）。"""
     _STATE['off'] = False
 
 
