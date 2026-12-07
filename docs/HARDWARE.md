@@ -8,7 +8,9 @@ that machine is, what it costs, and why a better host should be faster.
 | Component | Minimum | Better |
 |---|---|---|
 | GPU | 1 × R9700, 32 GB (the planner refuses anything else) | — |
-| CPU | 12 vCPU with AVX-512 VNNI (the cold path uses VNNI intrinsics) | 16+ vCPU |
+| CPU | 12 vCPU, x86-64-v3 (AVX2 + FMA). AVX-512 + VNNI is not required: the start-up
+self-test picks `libgcpu.avx512` or `libgcpu.avx2` from CPUID. AVX2 costs about 11.5%
+of single-stream decode (63.3 → 56.0 tok/s) with bit-identical PPL | 16+ vCPU, AVX-512 + VNNI |
 | RAM | **64 GB hard floor** | 128 GB |
 | Disk | 120 GB free (108 GiB of weights + cache) | NVMe for PLE and parking |
 | Link | PCIe 3.0 x16 (13.8 GB/s measured) | Gen4 / Gen5 |
@@ -96,8 +98,9 @@ configuration all numbers in `docs/RESULTS.md` use.
   workspace, reserve.
 - Places with `MPOL_PREFERRED` on the compute node, verifies with `numa_maps`,
   and prints a `VSTRA PLACE` line with the deviation.
-- Refuses to start when the GPU is not an R9700, free VRAM is below ~30.5 GiB, or
-  the memory topology is unsupported. It does not silently degrade.
+- Refuses to start when the GPU is not an R9700, free VRAM is below ~30.5 GiB, the
+  CPU is not x86-64-v3 (no AVX2), or the memory topology is unsupported. Every other
+  degradation is logged as `VSTRA DEGRADE`. It does not silently degrade.
 
 So the honest statement is: **these numbers are the floor for this box, not a
 ceiling for the code.** Better PCIe, more RAM or more VRAM should all move them up,
