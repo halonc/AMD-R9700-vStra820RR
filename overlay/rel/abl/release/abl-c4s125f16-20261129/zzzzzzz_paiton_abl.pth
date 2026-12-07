@@ -1,0 +1,1 @@
+import os, sys; os.environ.get('PAITON_FN_ABL', '0') == '1' and (sys.path.append(os.environ.get('PAITON_FN_ABL_DIR', '/abl/r7')) or __import__('abl_rt').bootstrap())
