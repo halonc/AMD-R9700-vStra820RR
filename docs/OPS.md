@@ -109,6 +109,30 @@ These defects were found by the stress window or by production, and fixed in thi
 If you run an older tree, avoid long-lived memory pressure: the parking layer can
 stay frozen until restart.
 
+## 0.8.6 in-place updates (2026-12-07)
+
+The production build stayed at **0.8.6**; the following were applied in place on the
+same checkpoint (`best_20261206`, with the previous content kept as
+`best_20261206.pre-s7`, `.pre-nvme`, `.pre-fp`, `.pre-s80`):
+
+- **Startup fingerprint cache (`vstra_fp.py`).** The first start after a code change
+  misses and runs the full encoder profile and multimodal warmup; later starts hit
+  and skip the encoder probe (~28 s) and the image warmup (~24 s). A hit start is
+  expected around 300 s versus 384 s on a miss. The fingerprint is per checkpoint.
+- **NVMe parking policy.** A conversation is written only after it has been called
+  at least twice and then stays idle for `PAITON_FN_R8_DISK_SETTLE_S` (default 5 s).
+  An evicted conversation without a disk copy is dropped instead of written
+  synchronously (`PAITON_FN_R8_DISK_SYNC_W=0`). Measured write volume 12.35 GB versus
+  15.8 GB before, and no synchronous writes on the hit path.
+- **tvm_ffi cache.** `TVM_FFI_CACHE_DIR=/cache/tvm-ffi` keeps the JIT-compiled
+  `libtorch_c_dlpack_addon_*` across restarts, saving ~26.5 s from the second start.
+- **Single-request realign (`PAITON_FN_R8_REALIGN=1`).** A continuation whose context
+  is not 4096-aligned and whose block exceeds 4096 rows is aligned first, avoiding
+  the ~11k-row GDN allocation that OOM'd.
+
+The version label and `.env` remain at 0.8.6; nothing in this round required a
+compose or model change.
+
 ## Capacity
 
 - 4 concurrent 32K conversations is the comfortable operating point.
