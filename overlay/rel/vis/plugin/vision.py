@@ -77,6 +77,15 @@ def _guard_vision_free(level):
         return ''
 
 
+def _guard_vision_on(level):
+    try:
+        from . import vit_host as _vh
+        return _vh.guard_vision_on(level)
+    except Exception as e:                              # noqa: BLE001
+        _log('guard', f'!!! vision_on 回调异常：{e!r}')
+        return ''
+
+
 def _guard_vision_off(level):
     try:
         from . import mm_ids as _mm
@@ -111,14 +120,15 @@ def register_r15_guards():
     ok = True
     for step, fn in (('mm_clear', mm_clear),
                      ('vision_free', _guard_vision_free),
-                     ('vision_off', _guard_vision_off)):
+                     ('vision_off', _guard_vision_off),
+                     ('vision_on', _guard_vision_on)):          # G-fix：压力消失后恢复
         try:
             vstra_boot.register_guard(step, fn)
         except Exception as e:                          # noqa: BLE001
             ok = False
             _log('guard', f'!!! 注册 {step} 失败：{e!r}')
     if ok:
-        _log('guard', 'R15 守护回调已注册：mm_clear / vision_free / vision_off')
+        _log('guard', 'R15 守护回调已注册：mm_clear / vision_free / vision_off / vision_on')
     return ok
 
 def _env_pos_int(name):
