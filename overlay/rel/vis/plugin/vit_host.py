@@ -530,6 +530,36 @@ def guard_vision_free(_level=2):
     return 'tower-host -%.0f MiB' % (n / 2 ** 20)
 
 
+def guard_vision_on(_level=0):
+    """G-fix：守护压力消失后恢复识图（G3 vision_off / G2 vision_free 之后）。
+
+    主机副本已释放 → 改为每图编码前从权重文件现读（与 G2 之后相同）；删 API 侧标志；mm_ids 放行带图步。
+    没关过、也没释放过 → 返回空（守护记为没东西可做）。"""
+    was_off = _H['off']
+    freed = _H['host'] is None and _H['host_t'] is None and bool(_H['items'])
+    if not was_off and not (freed and not _H['reload_on_demand']):
+        return ''
+    with _LOCK:
+        if freed and not _H['reload_on_demand']:
+            if not _plan_reload():
+                _log('!!! VSTRA GUARD vision_on：现读映射建不起来 → 识图保持关')
+                return ''
+            _H['reload_on_demand'] = True
+        _H['off'] = False
+    try:
+        os.unlink(os.environ.get('PAITON_FN_VIT_OFF_FLAG', '/dev/shm/vstra_vision_off'))
+    except OSError:
+        pass
+    try:
+        from . import mm_ids as _mm
+        _mm.vision_on()
+    except Exception as e:                          # noqa: BLE001
+        _log('!!! VSTRA GUARD vision_on：通知 mm_ids 失败 %r' % (e,))
+    msg = 'vision=on（塔：%s）' % ('每图从权重文件现读' if _H['reload_on_demand'] else '主机副本')
+    _log('VSTRA GUARD vision_on 恢复识图（%s）' % msg)
+    return msg
+
+
 def guard_vision_off(_level=3):
     """R15 守护 G3：关识图。释放主机副本、置标志（API 中间件回 4xx），引擎侧拒绝带图步。"""
     _H['off'] = True
