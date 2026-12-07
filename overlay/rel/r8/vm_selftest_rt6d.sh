@@ -2,7 +2,7 @@
 # R14 rt6d（rt6c + NVMe 原始字节流：写盘零拷贝/读回直达平板/不 pickle 张量）的 VM 生产镜像自测（只准备，不自动跑）。
 #
 # 两个 gpuwin 窗口之间由主线大脑执行（窗口期间禁止）：
-#   ssh fcc@127.0.0.1 'bash /var/lib/vstra/r14/rt6d/vm_selftest_rt6d.sh'
+#   ssh user@127.0.0.1 'bash /var/lib/vstra/r14/rt6d/vm_selftest_rt6d.sh'
 #
 # 安全：--network none；不加 --device（不占 GPU）；--rm；只读挂 /r8；有 gpuwin 时直接 SKIP。
 # 检查：r8_selftest.py；R8_C3_BLK=real r8_c3_probe.py（rt6c 平板 + rt6d 原始字节流/零 pageable）；
