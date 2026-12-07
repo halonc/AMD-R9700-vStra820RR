@@ -9,7 +9,7 @@ services:
     image: ghcr.io/eliovp/paiton-vllm-plugin:qwen38-flashnext-rocm10-vllm029-20261017-r1@sha256:b801bafd3f4cbc04b99153180514845894f98554f49fccdbfe0d6344b47034d9
     container_name: vstra
     labels:
-      vstra.version: "${VSTRA_VERSION:-0.8.6}"
+      vstra.version: "${VSTRA_VERSION:-0.8.7}"
     restart: unless-stopped
     network_mode: host
     shm_size: "17179869184"
