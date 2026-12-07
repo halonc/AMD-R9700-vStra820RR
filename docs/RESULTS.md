@@ -14,7 +14,7 @@ stated so the numbers can be reproduced or challenged.
 | Single stream, decode step | **33.5 ms per 4-token MTP step** | 32K context, 8 counted reps |
 | 4 streams, aggregate | **114 tok/s** | 4 × 128-token requests |
 | 4 streams with FD | **131 tok/s** | same, FD path on; TTFT 3.15 → 0.78 s |
-| 8 streams, aggregate | **127 tok/s** | above 4 streams the graph path is left; see DEAD-ENDS |
+| 8 streams, aggregate | **127 tok/s** | measured with AVX-512 kernels; above 4 streams the graph path is left, see DEAD-ENDS |
 | Prefill 16K | **3,810–3,850 tok/s** | 16,394-token prompts, 4 pairs |
 | Prefill 8K | **2,450 tok/s** | 8K chunks; the per-chunk cold pass dominates |
 | 200K prompt | **55.5 / 55.8 s** TTFT, completed twice | parking on, one request |
@@ -34,7 +34,7 @@ stated so the numbers can be reproduced or challenged.
 
 | Metric | Value | Condition |
 |---|---|---|
-| Image questions | **12/12** | smoke set, one image per request |
+| Image questions | **12/12** | smoke set; up to 5 images per request are accepted |
 | Vision tower placement | host, **1.84 GiB** | `VSTRA ITEM vision mode=主机塔` |
 | Text path after vision enabled | PPL exact, 0 error lines | text-only requests unaffected |
 
