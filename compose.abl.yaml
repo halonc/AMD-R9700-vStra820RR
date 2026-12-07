@@ -1,0 +1,15 @@
+# 0.8.7 — runtime refusal-direction ablation (abl), on top of compose.yaml.
+# The weights are untouched; this mounts the release pack and a control file.
+# Start with:  docker compose -f compose.yaml -f compose.abl.yaml up -d
+services:
+  vstra:
+    environment:
+      PAITON_FN_ABL: "1"
+      PAITON_FN_ABL_DIR: "/r15/abl"
+      PAITON_FN_ABL_CTL: "/abl/ctl/control.json"
+    volumes:
+      - ./overlay/rel/abl/zzzzzzz_paiton_abl.pth:/usr/local/lib/python3.12/dist-packages/zzzzzzz_paiton_abl.pth:ro
+      - ./overlay/rel/abl/release:/abl/release:ro
+      - ./abl:/abl/ctl
+      # abl compiles its own Triton kernel: keep this cache separate from the main one.
+      - "${ABL_CACHE_DIR:-./cache-abl}:/cache"
