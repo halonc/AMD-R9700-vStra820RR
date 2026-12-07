@@ -179,6 +179,7 @@ class Block(object):
         self.unregister = None
         self.actual = None          # {node: bytes}
         self.freed = False
+        self.reserved = False       # G-fix：释放后虚拟地址仍保留（PROT_NONE），可原地补回
 
     def data_ptr(self):
         return self.ptr
@@ -190,7 +191,9 @@ class Block(object):
         self.unregister = unfn if ok else None
         return ok
 
-    def free(self):
+    def free(self, keep_va=False):
+        """释放物理内存。keep_va=True（G-fix，平板用）：改映射成 PROT_NONE 占住虚拟地址，之后可在原地址补回；
+        改映射失败就退回 munmap（不保留）。"""
         if self.freed:
             return 0
         if self.registered and self.unregister:
@@ -198,9 +201,18 @@ class Block(object):
                 self.unregister(self.ptr)
             except Exception as e:                       # noqa: BLE001
                 _log('!!! VSTRA ALLOC unregister %s[%s] 异常 %r' % (self.kind, self.idx, e))
+        self.registered = False
         if self.locked:
             _libc.munlock(ctypes.c_void_p(self.ptr), ctypes.c_size_t(self.nbytes))
-        _libc.munmap(ctypes.c_void_p(self.ptr), ctypes.c_size_t(self.nbytes))
+            self.locked = False
+        kept = False
+        if keep_va:
+            p = _libc.mmap(ctypes.c_void_p(self.ptr), ctypes.c_size_t(self.nbytes), PROT_NONE,
+                           MAP_PRIVATE | MAP_ANON | MAP_NORESERVE | MAP_FIXED, -1, 0)
+            kept = bool(p) and p != MAP_FAILED and int(p) == self.ptr
+        if not kept:
+            _libc.munmap(ctypes.c_void_p(self.ptr), ctypes.c_size_t(self.nbytes))
+        self.reserved = kept
         self.freed = True
         return self.nbytes
 
@@ -505,12 +517,49 @@ class Arena(object):
                     break
                 if before_free is not None and before_free(b) is False:
                     break
-                freed += b.free()
+                freed += b.free(keep_va=True)          # G-fix：保留虚拟地址，压力过去后可原地补回
                 live.pop()
         if freed:
             self.log('VSTRA ALLOC slab shrink -%.2f GiB → %.2f GiB'
                      % (freed / GiB, sum(x.nbytes for x in self.slab_live()) / GiB))
         return freed
+
+    def regrow_slab(self, nbytes, node=None):
+        """G-fix：把收缩/关闭时释放（且保留了虚拟地址）的平板块按地址顺序原地补回，直到在用总量 ≥ nbytes。
+
+        只补"紧接在在用块之后"的块，保证在用部分仍是一段连续地址；与迟分配同样触碰 + mbind + mlock。
+        返回补回后的在用总字节；一块都补不了返回当前总量。失败的块保持保留状态，异常向上抛。"""
+        with self.mu:
+            bl = sorted(self.blocks.get('slab', []), key=lambda b: b.ptr)
+            live = [b for b in bl if not b.freed]
+            cur = sum(b.nbytes for b in live)
+            end = (live[-1].ptr + live[-1].nbytes) if live else (bl[0].ptr if bl else None)
+            todo = []
+            for b in bl:
+                if cur + sum(x.nbytes for x in todo) >= nbytes:
+                    break
+                if not b.freed:
+                    continue
+                if not b.reserved or b.ptr != end:
+                    break                                  # 地址断了（没保留 / 不连续）：不补
+                todo.append(b)
+                end = b.ptr + b.nbytes
+        made = []
+        t0 = time.perf_counter()
+        for b in todo:
+            nb = self._one('slab', b.idx, b.nbytes, node if node is not None else b.node, True, at=b.ptr)
+            made.append((b, nb))
+        with self.mu:
+            lst = self.blocks.setdefault('slab', [])
+            for old, nb in made:
+                lst[lst.index(old)] = nb
+            tot = sum(b.nbytes for b in lst if not b.freed)
+        if made:
+            self.log('VSTRA ALLOC slab regrow +%.2f GiB → %.2f GiB（原地补回 %d 块，touch_ms=%.0f lock=%s）'
+                     % (sum(b.nbytes for _o, b in made) / GiB, tot / GiB, len(made),
+                        (time.perf_counter() - t0) * 1000.0,
+                        '是' if all(b.locked for _o, b in made) else '否'))
+        return tot
 
     def free_kind(self, kind):
         n = 0
