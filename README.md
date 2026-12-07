@@ -121,7 +121,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Component | Minimum | Better |
 |---|---|---|
 | GPU | 1 × R9700, 32 GB (the planner refuses anything else) | — |
-| CPU | 12 vCPU with AVX-512 VNNI (the cold path uses VNNI intrinsics) | 16+ vCPU |
+| CPU | 12 vCPU, x86-64-v3 (AVX2 + FMA); AVX-512 + VNNI picks the faster kernel | 16+ vCPU |
 | RAM | **64 GB hard floor** | 128 GB |
 | Disk | 120 GB free (108 GiB of weights + cache) | NVMe for PLE and parking |
 | Link | PCIe 3.0 x16 (13.8 GB/s measured) | Gen4 / Gen5 |
