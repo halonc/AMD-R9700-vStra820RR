@@ -442,9 +442,18 @@ def measure(p, a, path=None, log=_log):
     except OSError:
         return None
     avail = mi.get('MemAvailable', 0)
-    arena_b = sum(v['bytes'] for v in (a.summary().values() if a else []))
+    summ = a.summary() if a else {}
+    arena_b = sum(v['bytes'] for v in summ.values())
     used = p['A0'] - avail
-    engine = used - arena_b
+    # 0.8.7 通用化 P3：规划器单独记账、但不在统一分配器里的部分（如识图：计划 1.84 GiB，arena 里只有塔 0.84，
+    # 处理器运行占用与 mm 缓存约 1.0 GiB 在 arena 外）要从"引擎其它"里扣掉，否则校准会重复记账（W3 s8e 实测 7.94 = 6.94 + 1.0）。
+    # 计划项名 → 统一分配器块名（c3 的平板叫 slab、nvme 的过路缓冲叫 transit）；s8f 第一次没映射，把 C3 的 5 GiB 也扣了。
+    kind_of = {'c3': 'slab', 'nvme': 'transit', 'vision': 'vision'}
+    outside = 0
+    for name, it in ((p.get('items') or {}).items()):
+        if isinstance(it, dict) and it.get('mode') not in (None, 'off') and name in kind_of:
+            outside += max(0, int(it.get('bytes') or 0) - int((summ.get(kind_of[name]) or {}).get('bytes') or 0))
+    engine = used - arena_b - outside
     vram = None
     try:
         pci = p['vram'].get('pci')
@@ -452,20 +461,27 @@ def measure(p, a, path=None, log=_log):
             vram = int(open('/sys/bus/pci/devices/%s/mem_info_vram_used' % pci).read())
     except (OSError, ValueError):
         vram = None
-    log('VSTRA MEASURE engine=%.2f arena=%.2f used=%.2f avail=%.2f vram_used=%s plan_engine=%.2f'
-        % (engine / GiB, arena_b / GiB, used / GiB, avail / GiB,
+    log('VSTRA MEASURE engine=%.2f arena=%.2f outside=%.2f used=%.2f avail=%.2f vram_used=%s plan_engine=%.2f'
+        % (engine / GiB, arena_b / GiB, outside / GiB, used / GiB, avail / GiB,
            '%.2f' % (vram / GiB) if vram else 'NA', p['engine']['bytes'] / GiB))
     path = path or os.environ.get('PAITON_FN_BUDGET_CALIB')
     fp = os.environ.get('PAITON_FN_BUDGET_FPRINT')
-    if path and fp and engine > 0:
+    if path and fp and not (2 * GiB <= engine <= 16 * GiB):
+        log('!!! VSTRA CALIB write=0 测得的引擎内存 %.2f GiB 不在合理范围 2–16 GiB，不写 / measured engine memory %.2f GiB '
+            'outside the plausible 2–16 GiB range, not written' % (engine / GiB, engine / GiB))
+    elif path and fp and engine > 0:
         try:
             tmp = path + '.tmp'
             with open(tmp, 'w') as f:
                 json.dump({'fingerprint': fp, 'engine': engine / GiB, 'time': time.time(),
-                           'vram_used': (vram or 0) / GiB}, f)
+                           'vram_used': (vram or 0) / GiB, 'A0': p['A0'] / GiB}, f)
             os.replace(tmp, path)
+            log('VSTRA CALIB write=1 fprint=%s engine=%.2f A0=%.2f file=%s 已写本机校准，下次启动按实测引擎内存规划 / '
+                'calibration written; next start plans with the measured engine memory' % (fp, engine / GiB, p['A0'] / GiB, path))
         except OSError as e:
-            log('!!! VSTRA MEASURE 写校准失败 %r' % (e,))
+            log('!!! VSTRA MEASURE 写校准失败 / failed to write calibration %r' % (e,))
+    elif not (path and fp):
+        log('VSTRA CALIB write=0 没设校准路径或指纹，不写 / calibration path or fingerprint not set, not written')
     return engine
 
 
@@ -522,9 +538,49 @@ def bootstrap():
         threading.Thread(target=j.run, name='vstra-fadvise', daemon=True).start()
     ms = float(os.environ.get('PAITON_FN_BUDGET_MEASURE_SECS', '900') or 0)
     if ms > 0:
-        t = threading.Timer(ms, lambda: measure(p, a))
+        t = threading.Timer(ms, lambda: measure_when_idle(p, a))
         t.daemon = True
         t.start()
+
+
+def _busy(url):
+    """vLLM /metrics：运行+排队 > 0 → True；= 0 → False；取不到 → None。"""
+    try:
+        import urllib.request
+        txt = urllib.request.urlopen(url, timeout=3).read().decode('utf-8', 'replace')
+    except Exception:                                   # noqa: BLE001
+        return None
+    n, seen = 0.0, False
+    for ln in txt.splitlines():
+        if ln.startswith(('vllm:num_requests_running{', 'vllm:num_requests_waiting{')):
+            seen = True
+            try:
+                n += float(ln.rsplit(None, 1)[1])
+            except (IndexError, ValueError):
+                pass
+    return (n > 0) if seen else None
+
+
+def measure_when_idle(p, a, busy=None, sleep=time.sleep, now=time.time, log=_log, do=None):
+    """0.8.7 通用化 P3：只在服务空闲时测（运行+排队=0 连续 60 s），否则负载里的临时内存会把"引擎其它"测大
+    （W2 s8d AVX2 组在单流基准里测到 8.20 GiB，空闲时是 5.77）→ 校准反而让可选功能少分。最多等 PAITON_FN_BUDGET_MEASURE_WAIT_SECS（默认 3600）。"""
+    url = os.environ.get('PAITON_FN_BUDGET_MEASURE_URL', 'http://127.0.0.1:8080/metrics')
+    busy = busy or (lambda: _busy(url))
+    do = do or (lambda: measure(p, a))
+    wait = float(os.environ.get('PAITON_FN_BUDGET_MEASURE_WAIT_SECS', '3600') or 0)
+    t0, quiet_since = now(), None
+    while now() - t0 <= wait:
+        b = busy()
+        if b is False:
+            quiet_since = now() if quiet_since is None else quiet_since
+            if now() - quiet_since >= 60:
+                return do()
+        else:
+            quiet_since = None
+        sleep(10)
+    log('VSTRA CALIB write=0 等了 %.0f s 服务一直不空闲（或取不到 %s），这次不写校准 / service never idle for 60 s within %.0f s '
+        '(or metrics unreachable), calibration not written this time' % (wait, url, wait))
+    return None
 
 
 def _ple_fadvise(_lv):
