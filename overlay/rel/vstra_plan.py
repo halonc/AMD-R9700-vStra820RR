@@ -217,17 +217,17 @@ def _probe_gpu(root, env):
             'unique_id': (_read(os.path.join(dev, 'unique_id'), '') or '').strip(),
         })
     if not cards:
-        return None, '没有找到带 mem_info_vram_total 的 AMD 显卡'
+        return None, '没有找到带 mem_info_vram_total 的 AMD 显卡 / no AMD GPU with mem_info_vram_total found'
     want = (env.get('ROCR_VISIBLE_DEVICES') or '').strip()
     if want.startswith('GPU-'):
         uid = want[4:].split(',')[0].lower()
         hit = [c for c in cards if c['unique_id'].lower() == uid]
         if len(hit) == 1:
             return hit[0], None
-        return None, 'ROCR_VISIBLE_DEVICES=%s 对不上任何 AMD 卡的 unique_id' % want
+        return None, 'ROCR_VISIBLE_DEVICES=%s 对不上任何 AMD 卡的 unique_id / matches no AMD card unique_id' % want
     if len(cards) == 1:
         return cards[0], None
-    return None, '有 %d 块 AMD 卡，且 ROCR_VISIBLE_DEVICES 没给 GPU-<uuid>' % len(cards)
+    return None, '有 %d 块 AMD 卡，且 ROCR_VISIBLE_DEVICES 没给 GPU-<uuid> / %d AMD cards and ROCR_VISIBLE_DEVICES does not name GPU-<uuid>' % (len(cards), len(cards))
 
 
 def _probe_odirect(path):
@@ -347,6 +347,11 @@ def probe_system(root='/', env=None):
         p['nvme'] = {'dir': ddir, 'free': free_b, 'o_direct': _probe_odirect(ddir)}
     else:
         p['nvme'] = None if not ddir else {'dir': ddir, 'free': 0, 'o_direct': False}
+    try:                                       # 0.8.7 通用化 P1/P4：CPU 型号与指令集（选冷内核库、自检）
+        import vstra_preflight as _PF
+        p['cpu'] = _PF.cpu_info(root)
+    except Exception:                          # noqa: BLE001
+        p['cpu'] = {'flags': [], 'model': ''}
     p['boot_id'] = (_read(os.path.join(root, 'proc/sys/kernel/random/boot_id'), '') or '').strip()
     s1 = _read(os.path.join(root, 'proc/1/stat'), '') or ''
     try:
@@ -366,6 +371,10 @@ def load_probe(env=None):
         p.setdefault('notes', []).append('假探测 %s' % path)
         return p
     return probe_system('/', env)
+
+
+def calibration_missing(path):
+    return not os.path.exists(path)
 
 
 def load_calib(env):
@@ -419,7 +428,7 @@ def _features(env):
     fs = [x for x in raw.split(',') if x]
     bad = [x for x in fs if x not in ('vision', 'nvme', 'c3', 'ladder')]
     if bad:
-        raise Refuse('PAITON_FN_BUDGET_FEATURES 有不认识的项 %s' % bad)
+        raise Refuse('PAITON_FN_BUDGET_FEATURES 有不认识的项 %s / unknown feature(s) %s' % (bad, bad))
     return set(fs)
 
 
@@ -610,22 +619,22 @@ def plan(probe, env, calib=None):
     # ---- 显卡：只认 R9700
     gpu = probe.get('gpu')
     if not gpu:
-        raise Refuse('gpu=none 不是 R9700 或找不到显卡：%s' % (probe.get('gpu_error') or '无'))
+        raise Refuse('gpu=none 不是 R9700 或找不到显卡 / no R9700 found：%s' % (probe.get('gpu_error') or '无 / none'))
     if int(gpu.get('vendor', 0)) != R9700_VENDOR or int(gpu.get('device', 0)) != R9700_DEVICE:
-        raise Refuse('gpu=0x%04x:0x%04x 不是 R9700（0x1002/0x7551）'
+        raise Refuse('gpu=0x%04x:0x%04x 不是 R9700（0x1002/0x7551） / not an R9700'
                      % (int(gpu.get('vendor', 0)), int(gpu.get('device', 0))))
     vtot = int(gpu.get('vram_total', 0))
     vfree = vtot - int(gpu.get('vram_used', 0))
     if vtot < R9700_VRAM_TOTAL_MIN:
-        raise Refuse('gpu=vram_total 显存总量 %s GiB < %s（不是 32 GB 的 R9700）' % (g(vtot), g(R9700_VRAM_TOTAL_MIN)))
+        raise Refuse('gpu=vram_total 显存总量 %s GiB < %s（不是 32 GB 的 R9700） / VRAM total below %s GiB (not a 32 GB R9700)' % (g(vtot), g(R9700_VRAM_TOTAL_MIN), g(R9700_VRAM_TOTAL_MIN)))
     if vfree < R9700_VRAM_FREE_MIN:
-        raise Refuse('gpu=vram_free 启动空闲显存 %s GiB < %s（别的进程占着显卡）' % (g(vfree), g(R9700_VRAM_FREE_MIN)))
+        raise Refuse('gpu=vram_free 启动空闲显存 %s GiB < %s（别的进程占着显卡） / free VRAM %s GiB below %s (another process is using the GPU)' % (g(vfree), g(R9700_VRAM_FREE_MIN), g(vfree), g(R9700_VRAM_FREE_MIN)))
 
     # ---- 主机总量
     T = int(probe.get('mem_total') or 0)
     A0 = int(probe.get('mem_available') or 0)
     if T <= 0 or A0 <= 0:
-        raise Refuse('读不到 MemTotal/MemAvailable')
+        raise Refuse('读不到 MemTotal/MemAvailable / cannot read MemTotal/MemAvailable')
     cgm = probe.get('cg_max')
     if cgm:
         T = min(T, int(cgm))
@@ -635,7 +644,7 @@ def plan(probe, env, calib=None):
         T = min(T, sum(d['total'] for d in nv.values()))
         A0 = min(A0, sum(d['avail0'] for d in nv.values()))
     if T < 60 * GiB:                           # 框架最低要求系统内存 64 GB
-        raise Refuse('mem<64G T=%.2f GiB < 60（框架最低要求 64 GB 内存）' % (T / GiB))
+        raise Refuse('mem<64G T=%.2f GiB < 60（框架最低要求 64 GB 内存） / at least 64 GB of system RAM required' % (T / GiB))
     Fj = _envf(env, 'PAITON_FN_BUDGET_FLOOR_GB', None)
     Fj = clamp(0.125 * T, 4 * GiB, 16 * GiB) if Fj is None else Fj * GiB
     Fp = Fj + max(1 * GiB, 0.015 * T)
@@ -644,7 +653,10 @@ def plan(probe, env, calib=None):
     E = _envf(env, 'PAITON_FN_BUDGET_ENGINE_GB', None)
     E_src = 'env'
     if E is None:
-        E, E_src = (cal['engine'] * 1.05, 'calib') if cal and cal.get('engine') else (ENGINE_OTHER, 'default')
+        # 0.8.7 通用化 P3：校准系数默认 1.0（原设计 1.05）。实测值已是预热且跑过请求之后的空闲稳态，安全余量由 F（judge/plan/hard）
+        # 单独留；W3 实测（扣掉识图 arena 外部分后）6.94 GiB ≈ 默认 7.08，×1.05 会让 C3 主机层少 0.5 GiB/1 段。要更保守可设 1.05。
+        cf = _envf(env, 'PAITON_FN_BUDGET_CALIB_FACTOR', 1.0)
+        E, E_src = (cal['engine'] * cf, 'calib') if cal and cal.get('engine') else (ENGINE_OTHER, 'default')
     else:
         E = E * GiB
     lock = _lock_level(probe, env)
@@ -732,9 +744,9 @@ def plan(probe, env, calib=None):
     if chosen is None:
         m = must_at(ladder[-1])
         short = (m['must'] + Fh - A0) if m else float('nan')
-        raise Refuse('mem 必须项放不下：上下文 %d 时 冷池 %s + 转码 %s + 引擎 %s + 硬下限 %s > 可用 %s（缺 %s）；试过 %s'
+        raise Refuse('mem 必须项放不下：上下文 %d 时 冷池 %s + 转码 %s + 引擎 %s + 硬下限 %s > 可用 %s（缺 %s）；试过 %s / required items do not fit in available memory (short %s; tried %s)'
                      % (ladder[-1], g(m['P']) if m else '?', g(m['X']) if m else '?', g(E), g(Fh),
-                        g(A0), g(short) if m else '?', ' '.join(tried)))
+                        g(A0), g(short) if m else '?', ' '.join(tried), g(short) if m else '?', ' '.join(tried)))
     mode, m, pl = chosen
     if m['ctx'] != ladder[0]:
         degrade.append({'feature': 'ctx', 'from': ladder[0], 'to': m['ctx'],
@@ -949,6 +961,23 @@ def digest(plan):
     return hashlib.sha1(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
+_WHY_EN = (('必须项放不下', 'required items do not fit'), ('只跑基础引擎', 'base engine only'),
+           ('可选余量不够', 'not enough optional memory'), ('没有单个节点放得下', 'no single NUMA node can hold it'),
+           ('目录不可用或空间 < 8 GiB', 'directory unusable or < 8 GiB free'), ('目录不支持 O_DIRECT', 'directory lacks O_DIRECT'),
+           ('过路缓冲放不下', 'transit buffer does not fit'), ('可停车段数 < 3', 'fewer than 3 parkable segments'),
+           ('可选余量', 'optional memory budget'), ('平板 < 2 GiB', 'slab below 2 GiB'),
+           ('NVMe 层要主机热层中转', 'NVMe tier needs the C3 host tier, which is off'))
+
+
+def why2(w):
+    """降级原因 → 中文 / English（0.8.7 通用化：给别人用的提示一律双语；机器解析的 key=value 不变）。"""
+    w = str(w)
+    for zh, en in _WHY_EN:
+        if w.startswith(zh):
+            return '%s / %s' % (w, en)
+    return w
+
+
 def log_lines(p):
     if p.get('disabled'):
         return p['log']
@@ -1006,13 +1035,13 @@ def log_lines(p):
             # 设计 §4.5 的固定行：GEOBACK 1→0（ckpt_cap 8→6，单段字节随之变短）
             out.append('%sVSTRA DEGRADE feature=ladder from=%s to=%s ckpt_cap_from=%s ckpt_cap_to=%s seg32k=%s why=%s'
                        % (bang, d['from'], d['to'], d.get('ckpt_cap_from', '?'), d.get('ckpt_cap_to', '?'),
-                          g(d['seg32k']) if isinstance(d.get('seg32k'), (int, float)) else '?', d['why']))
+                          g(d['seg32k']) if isinstance(d.get('seg32k'), (int, float)) else '?', why2(d['why'])))
             continue
         out.append('%sVSTRA DEGRADE feature=%s from=%s to=%s short=%s why=%s'
                    % (bang, d['feature'], d['from'], d['to'],
-                      g(d['short']) if isinstance(d.get('short'), (int, float)) else '-', d['why']))
+                      g(d['short']) if isinstance(d.get('short'), (int, float)) else '-', why2(d['why'])))
     if p['mode'] == 'base-only':
-        out.append('!!! VSTRA BASE-ONLY 只跑基础引擎（余量低于规划下限，可选功能全关）')
+        out.append('!!! VSTRA BASE-ONLY 只跑基础引擎（余量低于规划下限，可选功能全关） / base engine only (memory below planning floor, all optional features off)')
     if p['lock'] == 'H0':
         out.append('!!! VSTRA LOCK H0 无硬保证（没有 memlock 权限，也没关 swap）')
     if pl is None:
@@ -1093,17 +1122,63 @@ def main(argv):
     ap.add_argument('cmd', nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     env = dict(os.environ)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import vstra_preflight as PF
+    # 0.8.7 通用化 P3：先等可用内存稳定（上一个容器刚退出时内存还没还完 → A0 偏低 → 可选功能少给）
+    if not a.probe_only and not (env.get('PAITON_FN_BUDGET_PROBE_JSON') or '').strip() \
+            and env.get('PAITON_FN_BUDGET_DISABLE', '0') != '1':
+        PF.settle_mem(env, log=lambda s: print(s, flush=True))
     probe = load_probe(env)
     if a.probe_only:
         print(json.dumps(probe, ensure_ascii=False, indent=1, sort_keys=True))
         return 0
+    # P3：校准指纹（没设就自动生成；exec 后引擎里的 VSTRA MEASURE 用同一个值写校准）
+    if not (env.get('PAITON_FN_BUDGET_FPRINT') or '').strip():
+        env['PAITON_FN_BUDGET_FPRINT'] = PF.auto_fingerprint(probe, env)
+        fp_src = 'auto'
+    else:
+        fp_src = 'env'
+    # P1/P4：启动前自检 + 按 CPUID 选冷内核库；任何一项 FAIL → 在引擎起来之前拒绝
+    pf = PF.preflight(probe, env, a.cmd)
+    for line in pf['lines']:
+        print(line, flush=True)
+    if pf['refuse']:
+        print('!!! VSTRA REFUSE %s' % pf['refuse'], flush=True)
+        return 3
+    env.update(pf['env'])
+    calib = load_calib(env)
+    cal_ok = _calib_ok(calib, env)
+    rejected = False
+    if cal_ok and cal_ok.get('engine') and not (0.6 * ENGINE_OTHER <= cal_ok['engine'] <= 1.6 * ENGINE_OTHER):
+        print('VSTRA CALIB use=0 fprint=%s 校准里的引擎内存 %.2f GiB 与默认 %.2f 相差太大（超过 ±40%%），不用，按默认规划 / '
+              'calibrated engine memory %.2f GiB is too far from the default %.2f (more than ±40%%), ignored'
+              % (env['PAITON_FN_BUDGET_FPRINT'], cal_ok['engine'] / GiB, ENGINE_OTHER / GiB, cal_ok['engine'] / GiB, ENGINE_OTHER / GiB),
+              flush=True)
+        cal_ok, calib, rejected = None, None, True
+    calp = env.get('PAITON_FN_BUDGET_CALIB') or ''
+    if cal_ok:
+        print('VSTRA CALIB use=1 fprint=%s src=%s engine=%.2f file=%s 读到本机校准，引擎内存按实测值规划 / '
+              'using this machine\'s calibration, engine memory planned from the measured value'
+              % (env['PAITON_FN_BUDGET_FPRINT'], fp_src, cal_ok.get('engine', 0) / GiB, calp), flush=True)
+    elif not rejected:
+        why = ('没设校准文件路径 / no calibration path' if not calp else
+               '校准文件不存在 / no calibration file yet' if calibration_missing(calp) else
+               '指纹不同（代码、配置或硬件变了）/ fingerprint differs (code, config or hardware changed)')
+        print('VSTRA CALIB use=0 fprint=%s src=%s file=%s 这次用默认值规划，预热后写校准、下次启动读 / '
+              'planning with defaults this time; calibration is written after warm-up and used next start（%s）'
+              % (env['PAITON_FN_BUDGET_FPRINT'], fp_src, calp or '-', why), flush=True)
     try:
-        plan_ = plan(probe, env, load_calib(env))
+        plan_ = plan(probe, env, calib)
     except Refuse as e:
         print('!!! VSTRA REFUSE %s' % e, flush=True)
         return 3
     for line in plan_['log']:
         print(line, flush=True)
+    a0c = (calib or {}).get('A0') if cal_ok else None
+    if isinstance(a0c, (int, float)) and plan_.get('A0') and plan_['A0'] / GiB < a0c - 2.0:
+        print('VSTRA DEGRADE feature=mem_a0 from=%.2f to=%.2f short=%.2f why=启动时可用内存比校准时少，可选功能（C3 主机层等）会少分 / '
+              'less memory available than at calibration time, optional features (C3 host tier etc.) get less'
+              % (a0c, plan_['A0'] / GiB, a0c - plan_['A0'] / GiB), flush=True)
     if a.write:
         env['PAITON_FN_VSTRA_PLAN'] = a.write
         plan_ = write_plan(plan_, a.write, probe)
